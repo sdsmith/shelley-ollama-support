@@ -195,6 +195,7 @@ export interface AvailableModel {
   max_context_tokens?: number;
   is_default?: boolean;
   supports_images?: boolean;
+  supports_tools?: boolean;
 }
 
 export interface AttachedIntegration {

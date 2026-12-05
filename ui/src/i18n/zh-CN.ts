@@ -279,6 +279,7 @@ export const zhCN: TranslationKeys = {
   recentModels: "最近使用",
   noModelsFound: "未找到模型",
   notReadyBadge: "未就绪",
+  noToolsBadge: "无工具",
   showAllModels: "全部模型",
   showFewerModels: "收起模型",
   manageModelsAction: "管理…",

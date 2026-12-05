@@ -510,6 +510,11 @@ type serviceEntry struct {
 	apiType         APIType
 	// apiModelName is the wire model name used for models.dev lookups.
 	apiModelName string
+	// supportsTools reports discovery's tool capability. nil means unknown;
+	// false is a real "no tools" answer and must not be confused with unknown.
+	supportsTools *bool
+	// contextLength is discovery's context window. 0 means unknown.
+	contextLength int64
 	// defaultReasoning replaces the service's default reasoning level;
 	// ThinkingLevelDefault keeps the service's own.
 	defaultReasoning llm.ThinkingLevel
@@ -913,6 +918,12 @@ type ModelInfo struct {
 	// APIModelName is the wire model name (e.g. "claude-opus-5"), for
 	// models.dev lookups.
 	APIModelName string
+	// SupportsTools is discovery's tool capability. nil means unknown; false
+	// is a real "no tools" answer that the model list must keep.
+	SupportsTools *bool
+	// ContextLength is discovery's context window, used instead of models.dev
+	// for routes that report their own metadata (Ollama). 0 means unknown.
+	ContextLength int64
 }
 
 func (m *Manager) GetModelInfo(modelID string) *ModelInfo {
@@ -920,7 +931,7 @@ func (m *Manager) GetModelInfo(modelID string) *ModelInfo {
 	if err != nil {
 		return nil
 	}
-	return &ModelInfo{SourceID: entry.sourceID, DisplayName: entry.displayName, Provider: entry.provider, Mode: entry.mode, Source: entry.source, ReleaseDate: entry.releaseDate, BaseURL: entry.baseURL, APIType: string(entry.apiType), APIModelName: entry.apiModelName}
+	return &ModelInfo{SourceID: entry.sourceID, DisplayName: entry.displayName, Provider: entry.provider, Mode: entry.mode, Source: entry.source, ReleaseDate: entry.releaseDate, BaseURL: entry.baseURL, APIType: string(entry.apiType), APIModelName: entry.apiModelName, SupportsTools: entry.supportsTools, ContextLength: entry.contextLength}
 }
 
 type reasoningMapping struct {

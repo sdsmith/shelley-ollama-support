@@ -286,6 +286,7 @@ export const ja: TranslationKeys = {
   recentModels: "最近",
   noModelsFound: "モデルが見つかりません",
   notReadyBadge: "未準備",
+  noToolsBadge: "ツール非対応",
   showAllModels: "すべてのモデル",
   showFewerModels: "モデルを減らす",
   manageModelsAction: "管理…",

@@ -285,6 +285,7 @@ export const es: TranslationKeys = {
   recentModels: "Recientes",
   noModelsFound: "No se encontraron modelos",
   notReadyBadge: "no listo",
+  noToolsBadge: "sin herramientas",
   showAllModels: "Todos los modelos",
   showFewerModels: "Menos modelos",
   manageModelsAction: "Administrar…",

@@ -290,6 +290,7 @@ export const fr: TranslationKeys = {
   recentModels: "Récents",
   noModelsFound: "Aucun modèle trouvé",
   notReadyBadge: "pas prêt",
+  noToolsBadge: "sans outils",
   showAllModels: "Tous les modèles",
   showFewerModels: "Moins de modèles",
   manageModelsAction: "Gérer…",

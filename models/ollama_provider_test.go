@@ -105,6 +105,65 @@ func TestSavedOllamaProviderRoute(t *testing.T) {
 	}
 }
 
+func TestOllamaModelInfoCapabilities(t *testing.T) {
+	database, cleanup := db.NewTestDB(t)
+	t.Cleanup(cleanup)
+	for _, row := range []db.ModelProvider{
+		{
+			ProviderID: "local", ProviderType: "ollama", Endpoint: "http://localhost:11434/v1",
+			DisplayName: "Ollama (localhost:11434)",
+			Models: []db.ProviderModel{
+				{ID: "with-tools", Name: "With Tools", Tools: true, ContextLength: 131072},
+				{ID: "without-tools", Name: "Without Tools"},
+			},
+		},
+		{
+			ProviderID: "cloud", ProviderType: "openai", Endpoint: "https://api.openai.com/v1",
+			APIKey: "secret", Models: []db.ProviderModel{{ID: "gpt-6.1-sol"}},
+		},
+	} {
+		if err := database.CreateModelProvider(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manager, err := NewManager(&Config{DB: database})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RefreshProviders(); err != nil {
+		t.Fatal(err)
+	}
+
+	yes, no := true, false
+	for _, tc := range []struct {
+		name        string
+		id          string
+		wantTools   *bool
+		wantContext int64
+	}{
+		{"tools supported", ProviderRouteID("local", "with-tools"), &yes, 131072},
+		{"tools unsupported", ProviderRouteID("local", "without-tools"), &no, 0},
+		{"model outside the snapshot", ProviderRouteID("local", "not-in-snapshot"), nil, 0},
+		{"non-ollama route", ProviderRouteID("cloud", "gpt-6.1-sol"), nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := manager.GetModelInfo(tc.id)
+			if info == nil {
+				t.Fatalf("no info for %s", tc.id)
+			}
+			switch {
+			case tc.wantTools == nil && info.SupportsTools != nil:
+				t.Errorf("supports_tools = %v, want unknown", *info.SupportsTools)
+			case tc.wantTools != nil && (info.SupportsTools == nil || *info.SupportsTools != *tc.wantTools):
+				t.Errorf("supports_tools = %v, want %v", info.SupportsTools, *tc.wantTools)
+			}
+			if info.ContextLength != tc.wantContext {
+				t.Errorf("context length = %d, want %d", info.ContextLength, tc.wantContext)
+			}
+		})
+	}
+}
+
 func TestOllamaRoutesSurviveRestartFromSnapshot(t *testing.T) {
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))

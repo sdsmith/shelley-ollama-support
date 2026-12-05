@@ -278,6 +278,7 @@ export interface TranslationKeys {
   recentModels: string;
   noModelsFound: string;
   notReadyBadge: string;
+  noToolsBadge: string;
   showAllModels: string;
   showFewerModels: string;
   manageModelsAction: string;

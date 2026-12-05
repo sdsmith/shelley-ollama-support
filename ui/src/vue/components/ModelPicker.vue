@@ -156,6 +156,11 @@
         >
           {{ option.recentEffortLabel }}
         </span>
+        <span
+          v-if="option.supports_tools === false"
+          class="model-picker-option-badge model-picker-option-no-tools"
+          >{{ t("noToolsBadge") }}</span
+        >
         <span v-if="!option.ready" class="model-picker-option-badge">{{ t("notReadyBadge") }}</span>
         <svg
           v-else-if="option.kind === 'model' && option.id === selectedModel"

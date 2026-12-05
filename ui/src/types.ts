@@ -136,6 +136,9 @@ export interface Model {
   max_context_tokens?: number;
   is_default?: boolean;
   supports_images?: boolean;
+  // Discovery-reported tool capability. Absent means unknown; false is a real
+  // "no tools" answer shown as a badge.
+  supports_tools?: boolean;
   supports_reasoning?: boolean;
   reasoning_levels?: ("off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
   // Tier is 1 for prominent models and 2 for models overshadowed by a better

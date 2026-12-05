@@ -287,6 +287,7 @@ export const vi: TranslationKeys = {
   recentModels: "Gần đây",
   noModelsFound: "Không tìm thấy model",
   notReadyBadge: "chưa sẵn sàng",
+  noToolsBadge: "không có công cụ",
   showAllModels: "Tất cả models",
   showFewerModels: "Ít models hơn",
   manageModelsAction: "Quản lý…",

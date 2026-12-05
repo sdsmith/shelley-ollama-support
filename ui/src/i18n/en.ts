@@ -284,6 +284,7 @@ export const en: TranslationKeys = {
   recentModels: "Recent",
   noModelsFound: "No models found",
   notReadyBadge: "not ready",
+  noToolsBadge: "no tools",
   showAllModels: "All models",
   showFewerModels: "Fewer models",
   manageModelsAction: "Manage…",

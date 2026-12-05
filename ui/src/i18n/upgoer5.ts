@@ -282,6 +282,7 @@ export const upgoer5: TranslationKeys = {
   recentModels: "Used lately",
   noModelsFound: "No brains found",
   notReadyBadge: "not ready",
+  noToolsBadge: "no tools",
   showAllModels: "All brains",
   showFewerModels: "Fewer brains",
   manageModelsAction: "Set up…",

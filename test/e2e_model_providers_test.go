@@ -303,3 +303,66 @@ func TestE2EModelProvidersCatalogFetchedOnce(t *testing.T) {
 		})
 	})
 }
+
+// ollamaBadgeCatalog is two Ollama routes under one connection: one whose
+// discovery says it has no tools, and one that says nothing about tools.
+func ollamaBadgeCatalog() []map[string]any {
+	return []map[string]any{
+		{
+			"id": "provider:b2xsYW1hLTE:bW9kZWwtbm8tdG9vbHM", "display_name": "No Tools Model",
+			"source": "Local Ollama", "source_id": "ollama-1",
+			"base_url": "http://ollama.example.test/v1", "api_type": "ollama", "ready": true,
+			"supports_tools": false, "supports_reasoning": true,
+			"reasoning_levels":   []any{"off", "minimal", "low", "medium", "high", "xhigh", "max"},
+			"max_context_tokens": 131072,
+		},
+		{
+			"id": "provider:b2xsYW1hLTE:bW9kZWwtdG9vbHMtb2s", "display_name": "Tools Unknown Model",
+			"source": "Local Ollama", "source_id": "ollama-1",
+			"base_url": "http://ollama.example.test/v1", "api_type": "ollama", "ready": true,
+			"supports_reasoning": true, "max_context_tokens": 131072,
+		},
+	}
+}
+
+// ollamaBadgeCatalogRoutes serves the badge catalog through the page's init
+// data and /api/models, with its one provider connection.
+func ollamaBadgeCatalogRoutes(s *shelley) {
+	catalog := ollamaBadgeCatalog()
+	s.initScript(`(() => {
+  const models = ` + mustJSON(catalog) + `;
+  let init;
+  Object.defineProperty(window, "__SHELLEY_INIT__", {
+    configurable: true,
+    get: () => init,
+    set: (value) => {
+      init = { ...value, models, default_model: models[1].id };
+    },
+  });
+})();`)
+	s.route("GET /api/models", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, catalog)
+	})
+	s.route("GET /api/custom-models", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, []any{})
+	})
+	s.route("GET /api/model-providers", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, []any{map[string]any{
+			"provider_id": "ollama-1", "provider_type": "ollama",
+			"endpoint": "http://ollama.example.test/v1", "display_name": "Local Ollama",
+			"has_api_key": false, "model_count": 2,
+		}})
+	})
+}
+
+func TestE2EModelProvidersOllamaNoToolsBadge(t *testing.T) {
+	e2e(t, useful(0), `The model picker and Manage Models dialog mark a discovered Ollama model without tool support, and selecting it keeps tools on. The screen is the default 393x727 phone. `+menusOpenModelPickerHow+`The server is faked: its catalog has two Ollama models under the connection "Local Ollama" (id ollama-1, http://ollama.example.test/v1): "No Tools Model" with supports_tools false, and "Tools Unknown Model" with no supports_tools field. Name elements by ARIA role and accessible name, as Playwright's getByRole does; "named X" means an exact name match. "The panel" is ".model-picker-panel". An option is a ".p-select-option": "the no-tools option" contains the text "No Tools Model", and "the unknown-tools option" contains "Tools Unknown Model". Perform the steps in order.
+1. Navigate to /new and open the model picker. The panel should be visible.
+2. The no-tools option's ".model-picker-option-no-tools" should have exactly the text "no tools". The unknown-tools option must have no ".model-picker-option-no-tools" (count 0).
+3. Click the no-tools option. The panel should still be visible, and the picker's ".model-picker-value-name" should have exactly the text "No Tools Model".
+4. The panel's data-testid "model-picker-tools" section's ".model-picker-section-text" should have exactly the text "All at their defaults": selecting the model did not turn tools off.
+5. Click the panel's button named "Manage Models". A visible dialog with role "dialog" named "Manage Models" should appear.
+6. In "model-provider-list", the table row (tr) containing "No Tools Model" should contain a ".models-no-tools-badge" with exactly the text "no tools"; the table row containing "Tools Unknown Model" must have no ".models-no-tools-badge" (count 0).`, func(s *shelley) {
+		ollamaBadgeCatalogRoutes(s)
+	})
+}

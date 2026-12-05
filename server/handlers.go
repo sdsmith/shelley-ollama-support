@@ -2841,19 +2841,24 @@ type ModelInfo struct {
 	APIType      string `json:"api_type,omitempty"` // Wire protocol (e.g., "anthropic-messages")
 	APIModelName string `json:"api_model_name,omitempty"`
 	Ready        bool   `json:"ready"`
-	// MaxContextTokens is the models.dev context window (clamped to the
-	// pricing tier, see modelsdev.LookupContextLimit); 0 when unknown.
+	// MaxContextTokens is the context window: discovery's value for routes
+	// that report their own metadata (Ollama), otherwise models.dev (clamped
+	// to the pricing tier, see modelsdev.LookupContextLimit). 0 when unknown.
 	MaxContextTokens int  `json:"max_context_tokens,omitempty"`
 	IsDefault        bool `json:"is_default,omitempty"`
 	// Tier is 1 for prominent models and 2 for models overshadowed by a
 	// better available sibling (see models.AssignTiers). The UI keeps tier-2
 	// models behind a "more models" affordance. Older iOS/Android clients that
 	// don't know about this field simply ignore it.
-	Tier              int           `json:"tier,omitempty"`
-	Upgrade           *ModelUpgrade `json:"upgrade,omitempty"`
-	SupportsImages    bool          `json:"supports_images"`
-	SupportsReasoning bool          `json:"supports_reasoning"`
-	ReasoningLevels   []string      `json:"reasoning_levels,omitempty"`
+	Tier           int           `json:"tier,omitempty"`
+	Upgrade        *ModelUpgrade `json:"upgrade,omitempty"`
+	SupportsImages bool          `json:"supports_images"`
+	// SupportsTools is discovery's tool capability. It is absent when unknown
+	// and present (possibly false) when the provider reported it, so a
+	// no-tools model always gets its badge.
+	SupportsTools     *bool    `json:"supports_tools,omitempty"`
+	SupportsReasoning bool     `json:"supports_reasoning"`
+	ReasoningLevels   []string `json:"reasoning_levels,omitempty"`
 	// DefaultReasoningLevel is the reasoning level a conversation gets when it
 	// carries no explicit thinking_level override. Lets the UI label
 	// conversations honestly (e.g. "Reasoning medium") instead of leaving the
@@ -3181,7 +3186,12 @@ func (s *Server) getModelList() []ModelInfo {
 				info.BaseURL = modelInfo.BaseURL
 				info.APIType = modelInfo.APIType
 				info.APIModelName = modelInfo.APIModelName
-				info.MaxContextTokens, _ = modelsdev.LookupContextLimit(modelInfo.BaseURL, modelInfo.APIModelName)
+				info.SupportsTools = modelInfo.SupportsTools
+				if modelInfo.APIType == string(models.APITypeOllama) {
+					info.MaxContextTokens = int(modelInfo.ContextLength)
+				} else {
+					info.MaxContextTokens, _ = modelsdev.LookupContextLimit(modelInfo.BaseURL, modelInfo.APIModelName)
+				}
 			}
 			modelList = append(modelList, info)
 		}

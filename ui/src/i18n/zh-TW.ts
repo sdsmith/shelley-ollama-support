@@ -279,6 +279,7 @@ export const zhTW: TranslationKeys = {
   recentModels: "最近使用",
   noModelsFound: "找不到模型",
   notReadyBadge: "未就緒",
+  noToolsBadge: "無工具",
   showAllModels: "全部模型",
   showFewerModels: "收起模型",
   manageModelsAction: "管理…",

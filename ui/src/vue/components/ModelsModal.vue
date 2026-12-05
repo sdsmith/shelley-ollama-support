@@ -183,7 +183,12 @@
         <Column :header="t('columnName')" field="name">
           <template #body="{ data }">
             <span v-if="data.placeholder" class="models-cell-muted">{{ t("noModelsFound") }}</span>
-            <span v-else class="models-cell-name">{{ data.name }}</span>
+            <template v-else>
+              <span class="models-cell-name">{{ data.name }}</span>
+              <span v-if="data.supportsTools === false" class="models-no-tools-badge">{{
+                t("noToolsBadge")
+              }}</span>
+            </template>
           </template>
         </Column>
         <Column :header="t('columnModelId')" field="modelId">
@@ -430,6 +435,8 @@ interface TableRow {
   supportsImages: boolean;
   imageTitle: string;
   imageAuto: boolean;
+  // Discovery-reported tool capability; null when unknown (no badge).
+  supportsTools: boolean | null;
   model: CustomModel | null;
   provider: ModelProviderConnection | null;
   placeholder: boolean;
@@ -470,8 +477,8 @@ const tableRows = computed<TableRow[]>(() => {
       rows.push({
         key: `${groupKey}:empty`, groupKey, groupLabel: label, groupEndpoint: "",
         name: "", modelId: "", wireId: "", apiShape: null, endpoint: "",
-        supportsImages: false, imageTitle: "", imageAuto: false, model: null,
-        provider, placeholder: true,
+        supportsImages: false, imageTitle: "", imageAuto: false, supportsTools: null,
+        model: null, provider, placeholder: true,
       });
     }
     // Endpoint shared by every model in the group renders once in the group
@@ -491,6 +498,7 @@ const tableRows = computed<TableRow[]>(() => {
         supportsImages: m.supports_images ?? true,
         imageTitle: (m.supports_images ?? true) ? t("imageSupportYes") : t("imageSupportNo"),
         imageAuto: false,
+        supportsTools: m.supports_tools ?? null,
         model: null,
         provider,
         placeholder: false,
@@ -511,6 +519,7 @@ const tableRows = computed<TableRow[]>(() => {
       supportsImages: customModelSupportsImages(m),
       imageTitle: customModelImageTitle(m),
       imageAuto: (m.image_support ?? "auto") === "auto",
+      supportsTools: null,
       model: m,
       provider: null,
       placeholder: false,

@@ -168,6 +168,8 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 			model.ReasoningSupport = "yes"
 		}
 	}
+	var supportsTools *bool
+	var contextLength int64
 	var apiType APIType
 	switch row.ProviderType {
 	case "anthropic":
@@ -191,6 +193,9 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 			if snapshot.ContextLength > 0 && snapshot.ContextLength < model.MaxTokens {
 				model.MaxTokens = snapshot.ContextLength
 			}
+			tools := snapshot.Tools
+			supportsTools = &tools
+			contextLength = snapshot.ContextLength
 		}
 	case "openai-responses":
 		apiType = APITypeOpenAIResponses
@@ -237,5 +242,6 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 		service: service, provider: provider, modelID: model.ModelID, sourceID: row.ProviderID,
 		serviceRevision: ConnectionRevision(row.ProviderType, row.Endpoint, row.APIKey, wire), source: label, displayName: model.DisplayName,
 		baseURL: row.Endpoint, apiType: apiType, apiModelName: wire, releaseDate: known.ReleaseDate,
+		supportsTools: supportsTools, contextLength: contextLength,
 	}, nil
 }

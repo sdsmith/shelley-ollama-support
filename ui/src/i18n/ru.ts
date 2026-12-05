@@ -285,6 +285,7 @@ export const ru: TranslationKeys = {
   recentModels: "Недавние",
   noModelsFound: "Модели не найдены",
   notReadyBadge: "не готова",
+  noToolsBadge: "без инструментов",
   showAllModels: "Все модели",
   showFewerModels: "Меньше моделей",
   manageModelsAction: "Управление…",
