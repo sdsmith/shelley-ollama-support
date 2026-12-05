@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"shelley.exe.dev/db"
+	"shelley.exe.dev/llm"
 	"shelley.exe.dev/models"
 )
 
@@ -27,13 +28,21 @@ func discoveryFailure(message string) error {
 	return fmt.Errorf("%w: %s", ErrDiscovery, message)
 }
 
-func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.ProviderModel, error) {
-	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
-	defer cancel()
+// upstreamClient is the client every request the manager sends upstream
+// shares: redirects are answered as-is, never followed, so credentials do not
+// leak onward and every upstream status is seen raw.
+func (m *Manager) upstreamClient() http.Client {
 	client := *m.httpc
 	client.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
+	return client
+}
+
+func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.ProviderModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
+	defer cancel()
+	client := m.upstreamClient()
 	base, _ := url.Parse(p.Endpoint) // candidate canonicalized this before discovery
 	cursorParam := "after"
 	if p.ProviderType == "anthropic" {
@@ -285,6 +294,52 @@ func enrichOllamaContext(ctx context.Context, client *http.Client, p db.ModelPro
 		return 0, false, fail()
 	}
 	return length, ok, nil
+}
+
+// probeOllamaCloudKey validates a cloud connection's key the way the first
+// chat message would: one minimal request through the adapter a chat uses —
+// a one-word message capped to one output token, addressed to an admitted
+// model. A client error status is the key's verdict and fails with an
+// unauthorized discovery error naming ollama.com; any other probe failure
+// fails the Check without echoing the upstream response.
+func probeOllamaCloudKey(ctx context.Context, client http.Client, p db.ModelProvider, model db.ProviderModel) error {
+	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
+	defer cancel()
+	status := 0
+	client.Transport = probeRoundTripper{base: client.Transport, status: &status}
+	service := models.NewService(models.ServiceConfig{
+		APIType: models.APITypeOllama, URL: p.Endpoint, APIKey: p.APIKey, HTTPC: &client,
+		Model: model.ID, SupportsImages: model.Vision,
+		DisableReasoning: !model.Thinking, MaxTokens: 1,
+	})
+	_, err := service.Do(ctx, &llm.Request{Messages: []llm.Message{llm.UserStringMessage("hi")}})
+	if err == nil {
+		return nil
+	}
+	host := sourceLabel(p.Endpoint)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return discoveryFailure(fmt.Sprintf("Ollama Cloud at %s rejected the API key for model %q", host, model.ID))
+	}
+	return discoveryFailure(fmt.Sprintf("Ollama Cloud at %s failed the API key probe for model %q", host, model.ID))
+}
+
+// probeRoundTripper forwards to base and remembers the latest response's
+// status, so the probe can classify the chat request's verdict by the HTTP
+// status the adapter error reduces to text.
+type probeRoundTripper struct {
+	base   http.RoundTripper
+	status *int
+}
+
+func (rt probeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if rt.base == nil {
+		rt.base = http.DefaultTransport
+	}
+	resp, err := rt.base.RoundTrip(req)
+	if err == nil {
+		*rt.status = resp.StatusCode
+	}
+	return resp, err
 }
 
 // modelInfoContextLength returns the first integer context_length in an

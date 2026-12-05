@@ -129,6 +129,15 @@ func TestProviderRefreshLosesStaleWrite(t *testing.T) {
 	}
 }
 
+// A blank key is a validation failure for every provider but a local Ollama,
+// before any network request.
+func TestProviderCheckRequiresAnAPIKey(t *testing.T) {
+	manager, _ := testManager(t, nil)
+	if _, err := manager.Check(t.Context(), "", Input{ProviderType: "openai", Endpoint: "https://example.test/v1"}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "api_key is required") {
+		t.Fatalf("check without a key: %v", err)
+	}
+}
+
 func TestProviderCheckDoesNotSave(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer secret" {

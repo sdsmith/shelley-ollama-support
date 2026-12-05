@@ -90,7 +90,16 @@ func (m *Manager) Check(ctx context.Context, id string, input Input) ([]db.Provi
 	if p.APIKey == "" && p.ProviderType != "ollama" {
 		return nil, fmt.Errorf("%w: api_key is required", ErrInvalid)
 	}
-	return m.discover(ctx, p)
+	found, err := m.discover(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if isOllamaCloudEndpoint(p.Endpoint) && len(found) > 0 {
+		if err := probeOllamaCloudKey(ctx, m.upstreamClient(), p, found[0]); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }
 
 func (m *Manager) Create(ctx context.Context, input Input) (Connection, error) {

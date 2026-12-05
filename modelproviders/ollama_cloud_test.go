@@ -1,8 +1,10 @@
 package modelproviders
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,12 +28,14 @@ func (rt cloudRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // ollamaCloudUpstream runs a fake Ollama server serving tagsJSON at the native
-// root of the cloud endpoint and, when showJSON is not empty, showJSON at
-// /api/show, plus the http client that sends ollama.com requests to it. auth
-// reports the Authorization header of the last discovery request.
-func ollamaCloudUpstream(t *testing.T, tagsJSON, showJSON string) (*httptest.Server, func() string, *http.Client) {
+// root of the cloud endpoint, showJSON at /api/show when not empty, and a
+// minimal chat completion at the connection endpoint's /v1/chat/completions,
+// plus the http client that sends ollama.com requests to it. auth reports the
+// Authorization header of the last upstream request, chat the body of the last
+// chat request.
+func ollamaCloudUpstream(t *testing.T, tagsJSON, showJSON string) (*httptest.Server, func() string, func() string, *http.Client) {
 	t.Helper()
-	auth := ""
+	auth, chat := "", ""
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
 		switch r.URL.Path {
@@ -43,6 +47,14 @@ func ollamaCloudUpstream(t *testing.T, tagsJSON, showJSON string) (*httptest.Ser
 				return
 			}
 			fmt.Fprint(w, showJSON)
+		case "/v1/chat/completions":
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chat = string(body)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, ollamaChatResponse)
 		default:
 			t.Errorf("discovery path = %q", r.URL.Path)
 		}
@@ -51,7 +63,130 @@ func ollamaCloudUpstream(t *testing.T, tagsJSON, showJSON string) (*httptest.Ser
 	if err != nil {
 		t.Fatal(err)
 	}
-	return upstream, func() string { return auth }, &http.Client{Transport: cloudRoundTripper{target: target}}
+	return upstream, func() string { return auth }, func() string { return chat }, &http.Client{Transport: cloudRoundTripper{target: target}}
+}
+
+// ollamaChatResponse is a minimal OpenAI-chat completion for a fake upstream.
+const ollamaChatResponse = `{"id":"r","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`
+
+// A fake upstream that rejects the key on chat with an auth status fails the
+// Check once, with a discovery error naming ollama.com and no upstream detail.
+func TestOllamaCloudCheckRejectsABadKey(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var chats int
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/tags":
+					fmt.Fprint(w, `{"models":[{"model":"m","capabilities":["completion"],"details":{"context_length":8192}}]}`)
+				case "/v1/chat/completions":
+					chats++
+					http.Error(w, "private upstream detail", status)
+				default:
+					t.Errorf("discovery path = %q", r.URL.Path)
+				}
+			}))
+			defer upstream.Close()
+			target, err := url.Parse(upstream.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager, database := testManager(t, &http.Client{Transport: cloudRoundTripper{target: target}})
+			_, err = manager.Check(t.Context(), "", Input{ProviderType: "ollama", Endpoint: "https://ollama.com/v1", APIKey: "secret"})
+			if !errors.Is(err, ErrDiscovery) || !strings.Contains(err.Error(), "ollama.com") ||
+				strings.Contains(err.Error(), "private upstream detail") {
+				t.Fatalf("check with a rejected key: %v", err)
+			}
+			if chats != 1 {
+				t.Fatalf("a rejected key caused %d chat requests, want one", chats)
+			}
+			if rows, _ := database.GetModelProviders(t.Context()); len(rows) != 0 {
+				t.Fatalf("check persisted: %+v", rows)
+			}
+		})
+	}
+}
+
+func TestOllamaCloudCheckProbesTheFirstAdmittedModel(t *testing.T) {
+	var chats int
+	var probed map[string]any
+	var auth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[
+				{"model":"embed","capabilities":["embedding"],"details":{"context_length":4096}},
+				{"model":"first:1b","name":"First","capabilities":["completion","thinking"],"details":{"context_length":8192}},
+				{"model":"second:1b","name":"Second","capabilities":["completion"],"details":{"context_length":8192}}
+			]}`)
+		case "/v1/chat/completions":
+			chats++
+			auth = r.Header.Get("Authorization")
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(body, &probed); err != nil {
+				t.Fatalf("chat body: %s", body)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, ollamaChatResponse)
+		default:
+			t.Errorf("discovery path = %q", r.URL.Path)
+		}
+	}))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, _ := testManager(t, &http.Client{Transport: cloudRoundTripper{target: target}})
+	found, err := manager.Check(t.Context(), "", Input{ProviderType: "ollama", Endpoint: "https://ollama.com/v1", APIKey: "secret"})
+	if err != nil || len(found) != 2 || found[0].ID != "first:1b" {
+		t.Fatalf("check: %+v, %v", found, err)
+	}
+	if chats != 1 || auth != "Bearer secret" {
+		t.Fatalf("chat requests = %d, authorization = %q", chats, auth)
+	}
+	if probed["model"] != "first:1b" {
+		t.Fatalf("probe model = %#v, want the first admitted model", probed["model"])
+	}
+	messages, _ := probed["messages"].([]any)
+	firstMessage, _ := messages[0].(map[string]any)
+	if firstMessage["role"] != "user" || firstMessage["content"] != "hi" {
+		t.Fatalf("probe message = %#v, want one user word", firstMessage)
+	}
+	if probed["max_completion_tokens"] != float64(1) {
+		t.Fatalf("probe output cap = %#v, want 1", probed["max_completion_tokens"])
+	}
+}
+
+func TestOllamaCloudCheckSkipsTheProbeWithoutAdmittedModels(t *testing.T) {
+	var chats int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[{"model":"embed","capabilities":["embedding"],"details":{"context_length":4096}}]}`)
+		case "/v1/chat/completions":
+			chats++
+			fmt.Fprint(w, ollamaChatResponse)
+		default:
+			t.Errorf("discovery path = %q", r.URL.Path)
+		}
+	}))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, _ := testManager(t, &http.Client{Transport: cloudRoundTripper{target: target}})
+	found, err := manager.Check(t.Context(), "", Input{ProviderType: "ollama", Endpoint: "https://ollama.com/v1", APIKey: "secret"})
+	if err != nil || len(found) != 0 {
+		t.Fatalf("check: %+v, %v", found, err)
+	}
+	if chats != 0 {
+		t.Fatalf("probe ran for zero admitted models (%d chats)", chats)
+	}
 }
 
 func TestOllamaCloudRequiresAPIKey(t *testing.T) {
@@ -66,7 +201,7 @@ func TestOllamaCloudRequiresAPIKey(t *testing.T) {
 }
 
 func TestOllamaCloudUpdateKeepsTheOnlyPossibleKeyRule(t *testing.T) {
-	upstream, _, client := ollamaCloudUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`, ollamaShowNoContext)
+	upstream, _, _, client := ollamaCloudUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`, ollamaShowNoContext)
 	defer upstream.Close()
 	manager, _ := testManager(t, client)
 	blank, err := manager.Create(t.Context(), Input{ProviderType: "ollama", Endpoint: "http://localhost:11434/v1"})
@@ -89,12 +224,13 @@ func TestOllamaCloudUpdateKeepsTheOnlyPossibleKeyRule(t *testing.T) {
 }
 
 func TestOllamaCloudLifecycle(t *testing.T) {
-	upstream, auth, client := ollamaCloudUpstream(t, `{"models":[{"model":"gpt-oss:20b","name":"GPT OSS","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`, "")
+	upstream, auth, chat, client := ollamaCloudUpstream(t, `{"models":[{"model":"gpt-oss:20b","name":"GPT OSS","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`, "")
 	defer upstream.Close()
 	manager, database := testManager(t, client)
 	input := Input{ProviderType: "ollama", Endpoint: "https://ollama.com/v1", APIKey: "secret"}
 
-	// Check sends the key as a bearer token and persists nothing.
+	// Check sends the key as a bearer token, then probes it with one chat
+	// request, and persists nothing.
 	found, err := manager.Check(t.Context(), "", input)
 	if err != nil || len(found) != 1 || !found[0].Tools || !found[0].Thinking || !found[0].Vision || found[0].ContextLength != 131072 {
 		t.Fatalf("check: %+v, %v", found, err)
@@ -102,6 +238,10 @@ func TestOllamaCloudLifecycle(t *testing.T) {
 	if got := auth(); got != "Bearer secret" {
 		t.Fatalf("check sent Authorization %q", got)
 	}
+	if chat() == "" {
+		t.Fatalf("check did not probe the key")
+	}
+	probed := chat()
 	rows, _ := database.GetModelProviders(t.Context())
 	if len(rows) != 0 {
 		t.Fatalf("check persisted: %+v", rows)
@@ -134,14 +274,25 @@ func TestOllamaCloudLifecycle(t *testing.T) {
 		t.Fatalf("duplicate: %v", err)
 	}
 
+	// Create rediscovers without probing; the probe was Check's only chat.
+	if got := chat(); got != probed {
+		t.Fatalf("create probed the key: %s", got)
+	}
+
 	// Refresh rediscovers, an edit with a blank key keeps the saved key, and
 	// Delete removes the connection and its routes.
 	if _, err := manager.Refresh(t.Context(), created.ProviderID); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
+	if got := chat(); got != probed {
+		t.Fatalf("refresh probed the key: %s", got)
+	}
 	renamed := Input{ProviderType: "ollama", Endpoint: "https://ollama.com/v1", DisplayName: "Cloud"}
 	if _, err := manager.Update(t.Context(), created.ProviderID, renamed); err != nil {
 		t.Fatalf("edit with a blank key: %v", err)
+	}
+	if got := chat(); got != probed {
+		t.Fatalf("edit probed the key: %s", got)
 	}
 	saved, err = database.GetModelProvider(t.Context(), created.ProviderID)
 	if err != nil || saved.APIKey != "secret" || saved.DisplayName != "Cloud" {
