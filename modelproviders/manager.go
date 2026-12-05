@@ -260,10 +260,20 @@ func candidate(input Input, old *db.ModelProvider) (db.ModelProvider, error) {
 		}
 		key = old.APIKey
 	}
+	if input.ProviderType == "ollama" && key == "" && isOllamaCloudEndpoint(endpoint) {
+		return db.ModelProvider{}, fmt.Errorf("%w: api_key is required for Ollama Cloud", ErrInvalid)
+	}
 	return db.ModelProvider{
 		ProviderType: input.ProviderType, Endpoint: endpoint,
 		APIKey: key, DisplayName: strings.TrimSpace(input.DisplayName),
 	}, nil
+}
+
+// isOllamaCloudEndpoint reports whether a canonical endpoint points at Ollama
+// Cloud: its host is ollama.com.
+func isOllamaCloudEndpoint(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && u.Hostname() == "ollama.com"
 }
 
 func endpointOrigin(raw string) string {

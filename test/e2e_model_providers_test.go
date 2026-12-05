@@ -235,6 +235,23 @@ func TestE2EModelProvidersOllamaTabAndBlankKey(t *testing.T) {
 	})
 }
 
+func TestE2EModelProvidersOllamaCloudKeyRequired(t *testing.T) {
+	e2e(t, useful(0), `The Connect dialog's Ollama tab offers three endpoint presets, and Ollama Cloud requires an API key before Check and Connect enable. The screen is the default 393x727 phone. `+menusOpenModelPickerHow+`The server is faked: there are no custom models and no providers yet; checking a provider answers one model, "gpt-oss:20b" (named "GPT OSS"). Name elements by ARIA role and accessible name, as Playwright's getByRole does; "named X" means an exact name match. "The form" is the element with data-testid "model-provider-form". Perform the steps in order. 1. Navigate to /new and open the model picker, click the button named "Manage Models", then the button named "+ Add Models". 2. Click the form's button named "Ollama". The form's data-testid "provider-endpoint" input should have the value "" (empty). 3. Click the form's button named "Endpoint". The element with id "provider-endpoint-presets" should contain exactly 3 elements with role "menuitem": one whose name starts with "Local Ollama", one whose name starts with "Docker host", and one whose name starts with "Ollama Cloud". Click the menu item (role "menuitem") whose name starts with "Ollama Cloud". The form's data-testid "provider-endpoint" input should have the value exactly "https://ollama.com/v1". 4. The form's data-testid "provider-api-key" input should have the value "". The form's button named "Check models" should be disabled, and the form's button named "Connect" should be disabled. 5. Fill the form's data-testid "provider-api-key" input with "secret". The form's button named "Check models" should be enabled, and the form's button named "Connect" should be enabled. 6. Fill the form's data-testid "provider-api-key" input with "" (empty). The form's button named "Check models" should be disabled, and the form's button named "Connect" should be disabled. 7. Click the form's button named "Endpoint", then the menu item (role "menuitem") whose name starts with "Local Ollama". The form's data-testid "provider-endpoint" input should have the value exactly "http://localhost:11434/v1", and the form's data-testid "provider-api-key" input should have the value "" (empty). The form's button named "Check models" should be enabled.`, func(s *shelley) {
+		s.route("/api/models", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, []any{})
+		})
+		s.route("/api/custom-models", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, []any{})
+		})
+		s.route("/api/model-providers/check", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, []any{map[string]any{"id": "gpt-oss:20b", "name": "GPT OSS"}})
+		})
+		s.route("/api/model-providers", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, []any{})
+		})
+	})
+}
+
 func TestE2EModelProvidersConnectNotDismissedWhileSaving(t *testing.T) {
 	e2e(t, useful(0), `A provider's Connect cannot be dismissed while it is saving. The screen is the default 393x727 phone. `+menusOpenModelPickerHow+`The server is faked: there are no models and no providers. Connecting a provider waits until call "release", then saves "Pending account". Name elements by ARIA role and accessible name, as Playwright's getByRole does; "named X" means an exact name match. "The form" is the element with data-testid "model-provider-form". Perform the steps in order. 1. Navigate to /new and open the model picker. Click the button named "Manage Models", then the button named "+ Add Models". 2. Fill the form's data-testid "provider-api-key" input with "secret" and its data-testid "provider-display-name" input with "Pending account". 3. Click the form's button named "Connect". The form's button named "Saving…" should be disabled, and data-testid "model-mode-single" should be disabled. 4. Click the button whose name contains "Close modal" inside the last element with role "dialog": the form should still be visible. 5. Press Escape: the form should still be visible. 6. Call "release". 7. The form should be hidden, and data-testid "provider-connection" should contain the text "Pending account".`, func(s *shelley) {
 		saved := map[string]any{

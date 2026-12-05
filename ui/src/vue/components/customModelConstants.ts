@@ -78,8 +78,19 @@ export const CONNECTION_ENDPOINT_PRESETS: Record<
   ollama: [
     { name: "Local Ollama", url: "http://localhost:11434/v1" },
     { name: "Docker host", url: "http://host.docker.internal:11434/v1" },
+    { name: "Ollama Cloud", url: "https://ollama.com/v1" },
   ],
 };
+
+// isOllamaCloudEndpoint reports whether the endpoint the user entered points at
+// Ollama Cloud: its host is ollama.com. Only a URL can answer yes.
+export function isOllamaCloudEndpoint(endpoint: string) {
+  try {
+    return new URL(endpoint).hostname === "ollama.com";
+  } catch {
+    return false;
+  }
+}
 
 export function connectionEndpointPresetsFor(provider: ProviderConnectionType) {
   if (provider === "ollama") return CONNECTION_ENDPOINT_PRESETS.ollama;

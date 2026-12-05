@@ -142,6 +142,7 @@ import {
   CONNECTION_PROVIDER_LABELS,
   CONNECTION_PROVIDER_TAB_LABELS,
   connectionEndpointPresetsFor,
+  isOllamaCloudEndpoint,
 } from "./customModelConstants";
 import {
   modelProvidersApi,
@@ -195,12 +196,13 @@ const saving = ref(false);
 defineExpose({ saving });
 const checking = ref(false);
 const checkResult = ref<{ success: boolean; message: string } | null>(null);
-const keyOptional = computed(() => providerType.value === "ollama");
-const canCheck = computed(
-  () =>
-    !!endpoint.value.trim() &&
-    (keyOptional.value || !!props.provider || !!apiKey.value.trim()),
-);
+// A blank key is rejected for Ollama Cloud (host ollama.com); local endpoints
+// keep the key optional, and editing a connection keeps its saved key.
+const keyMissing = computed(() => {
+  if (providerType.value !== "ollama") return !props.provider && !apiKey.value.trim();
+  return isOllamaCloudEndpoint(endpoint.value) && !apiKey.value.trim();
+});
+const canCheck = computed(() => !!endpoint.value.trim() && !keyMissing.value);
 const discoveryInput = computed(() => JSON.stringify([
   props.provider?.provider_id, providerType.value, endpoint.value.trim(), apiKey.value,
 ]));
