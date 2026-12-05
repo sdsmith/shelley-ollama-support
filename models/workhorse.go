@@ -207,6 +207,14 @@ func (m *Manager) findWorkhorseModelIDMatching(conversationModelID string, eligi
 	if info == nil || info.Provider == ProviderBuiltIn {
 		return "", false
 	}
+	// Ollama conversations keep background work on the local conversation
+	// model: never another local model and never a cloud workhorse.
+	if info.Provider == ProviderOllama {
+		if eligible != nil && !eligible(conversationModelID) {
+			return "", false
+		}
+		return conversationModelID, true
+	}
 	available := m.GetAvailableModels()
 	available = append(available, conversationModelID)
 	if eligible != nil {
@@ -245,7 +253,7 @@ func (m *Manager) findWorkhorseModelIDMatching(conversationModelID string, eligi
 		}
 	}
 	if bestID := m.bestWorkhorse(available, func(modelID string, candidate *ModelInfo) bool {
-		if candidate.Provider == ProviderBuiltIn {
+		if candidate.Provider == ProviderBuiltIn || candidate.Provider == ProviderOllama {
 			return false
 		}
 		_, cheap := classifyWorkhorseModel(workhorseMatchName(modelID, candidate))
