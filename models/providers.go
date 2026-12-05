@@ -165,7 +165,7 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 	case "anthropic":
 		model.Endpoint = strings.TrimRight(row.Endpoint, "/") + "/messages"
 		apiType = APITypeAnthropicMessages
-	case "openai":
+	case "openai", "ollama":
 		apiType = APITypeOpenAIChat
 	case "openai-responses":
 		apiType = APITypeOpenAIResponses

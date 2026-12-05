@@ -109,6 +109,9 @@ var customAPITypes = map[string]APIType{
 	"openai-responses":    APITypeOpenAIResponses,
 	"gemini":              APITypeGemini,
 	"gemini-interactions": APITypeGeminiInteractions,
+	// Ollama provider routes speak the OpenAI chat wire protocol; the
+	// single-model API still rejects ollama (see server/custom_models.go).
+	"ollama": APITypeOpenAIChat,
 }
 
 // customServiceConfig is the ServiceConfig for a custom model row. Custom

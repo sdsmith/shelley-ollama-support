@@ -13,10 +13,10 @@
           type="button"
           :class="`provider-btn ${!useChatGPT && providerType === option.value ? 'selected' : ''}`"
           :aria-pressed="!useChatGPT && providerType === option.value"
-          :aria-label="PROVIDER_LABELS[option.value]"
+          :aria-label="CONNECTION_PROVIDER_LABELS[option.value]"
           @click="changeProvider(option.value)"
         >
-          {{ PROVIDER_TAB_LABELS[option.value] }}
+          {{ CONNECTION_PROVIDER_TAB_LABELS[option.value] }}
         </button>
         <!-- A ChatGPT plan connects by signing in instead of with an API key. -->
         <button
@@ -137,7 +137,12 @@ import { inputFieldDt } from "./configFieldDt";
 import ModelEndpointInput from "./ModelEndpointInput.vue";
 import ChatGPTLogo from "./ChatGPTLogo.vue";
 import ChatGPTSignInPending from "./ChatGPTSignInPending.vue";
-import { endpointPresetsFor, PROVIDER_LABELS, PROVIDER_TAB_LABELS } from "./customModelConstants";
+import {
+  CONNECTION_ENDPOINTS,
+  CONNECTION_PROVIDER_LABELS,
+  CONNECTION_PROVIDER_TAB_LABELS,
+  connectionEndpointPresetsFor,
+} from "./customModelConstants";
 import {
   modelProvidersApi,
   type ChatGPTSignIn,
@@ -171,31 +176,31 @@ watch(
 );
 const { t } = useI18n();
 
-const endpoints: Record<ModelProviderType, string> = {
-  anthropic: "https://api.anthropic.com/v1",
-  openai: "https://api.openai.com/v1",
-  "openai-responses": "https://api.openai.com/v1",
-  gemini: "https://generativelanguage.googleapis.com/v1beta",
-  "gemini-interactions": "https://generativelanguage.googleapis.com/v1beta",
-};
+const endpoints = CONNECTION_ENDPOINTS;
 const providerTypes: { value: ModelProviderType; label: string }[] = [
   { value: "anthropic", label: "Anthropic" },
   { value: "openai", label: "OpenAI (Chat API)" },
   { value: "openai-responses", label: "OpenAI (Responses API)" },
   { value: "gemini", label: "Google Gemini" },
   { value: "gemini-interactions", label: "Google Gemini (Interactions API)" },
+  { value: "ollama", label: "Ollama" },
 ];
 
 const providerType = ref<ModelProviderType>("anthropic");
 const endpoint = ref(endpoints.anthropic);
-const endpointPresets = computed(() => endpointPresetsFor(providerType.value, true));
+const endpointPresets = computed(() => connectionEndpointPresetsFor(providerType.value));
 const displayName = ref("");
 const apiKey = ref("");
 const saving = ref(false);
 defineExpose({ saving });
 const checking = ref(false);
 const checkResult = ref<{ success: boolean; message: string } | null>(null);
-const canCheck = computed(() => !!endpoint.value.trim() && (!!props.provider || !!apiKey.value.trim()));
+const keyOptional = computed(() => providerType.value === "ollama");
+const canCheck = computed(
+  () =>
+    !!endpoint.value.trim() &&
+    (keyOptional.value || !!props.provider || !!apiKey.value.trim()),
+);
 const discoveryInput = computed(() => JSON.stringify([
   props.provider?.provider_id, providerType.value, endpoint.value.trim(), apiKey.value,
 ]));

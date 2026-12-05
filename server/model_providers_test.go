@@ -2,15 +2,51 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"shelley.exe.dev/db"
 	"shelley.exe.dev/modelproviders"
+	"shelley.exe.dev/models"
 )
+
+func TestModelProviderCheckReturnsOllamaCapabilities(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/tags" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"models":[{"model":"gpt-oss:20b","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`)
+	}))
+	defer upstream.Close()
+	database, cleanup := db.NewTestDB(t)
+	defer cleanup()
+	registry, err := models.NewManager(&models.Config{DB: database})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
+	s.modelProviders = modelproviders.New(database, registry, upstream.Client())
+	rec := httptest.NewRecorder()
+	body := fmt.Sprintf(`{"provider_type":"ollama","endpoint":%q,"api_key":"","display_name":""}`, upstream.URL+"/v1")
+	s.handleCheckModelProvider(rec, httptest.NewRequest(http.MethodPost, "/api/model-providers/check", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
+	}
+	var found []db.ProviderModel
+	if err := json.Unmarshal(rec.Body.Bytes(), &found); err != nil || len(found) != 1 {
+		t.Fatalf("body = %s, error = %v", rec.Body.String(), err)
+	}
+	want := db.ProviderModel{ID: "gpt-oss:20b", Name: "gpt-oss:20b", Tools: true, Thinking: true, Vision: true, ContextLength: 131072}
+	if found[0] != want {
+		t.Fatalf("model = %+v, want %+v", found[0], want)
+	}
+}
 
 func TestModelProviderHandlersWithoutManager(t *testing.T) {
 	s := &Server{}

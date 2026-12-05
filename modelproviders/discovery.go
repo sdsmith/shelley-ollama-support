@@ -41,11 +41,14 @@ func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.Provid
 	} else if isGeminiProvider(p.ProviderType) {
 		cursorParam = "pageToken"
 	}
+	bodyLeft := int64(discoveryBodyLimit)
+	if p.ProviderType == "ollama" {
+		return discoverOllama(ctx, &client, p, &bodyLeft)
+	}
 	result := []db.ProviderModel{}
 	seenIDs := make(map[string]bool)
 	seenCursors := make(map[string]bool)
 	cursor := ""
-	bodyLeft := int64(discoveryBodyLimit)
 	for page := 0; page < discoveryPageLimit; page++ {
 		target := *base
 		target.Path = strings.TrimRight(base.Path, "/") + "/models"
@@ -167,6 +170,98 @@ func fetchModelPage(ctx context.Context, client *http.Client, providerType, targ
 		items = append(items, db.ProviderModel{ID: model.ID, Name: name})
 	}
 	return items, hasMore, lastID, nil
+}
+
+// discoverOllama uses Ollama's native model list: the stored endpoint is the
+// OpenAI-compatible /v1 base, so the native root is that base without /v1.
+func discoverOllama(ctx context.Context, client *http.Client, p db.ModelProvider, bodyLeft *int64) ([]db.ProviderModel, error) {
+	target := strings.TrimSuffix(strings.TrimRight(p.Endpoint, "/"), "/v1") + "/api/tags"
+	body, err := fetchOllamaTags(ctx, client, target, p.APIKey, bodyLeft)
+	if err != nil {
+		return nil, err
+	}
+	var page struct {
+		Models json.RawMessage `json:"models"`
+	}
+	if json.Unmarshal(body, &page) != nil || len(bytes.TrimSpace(page.Models)) == 0 {
+		return nil, discoveryFailure("malformed Ollama response")
+	}
+	var entries []json.RawMessage
+	if json.Unmarshal(page.Models, &entries) != nil || entries == nil {
+		return nil, discoveryFailure("malformed Ollama response")
+	}
+	result := []db.ProviderModel{}
+	seen := make(map[string]bool)
+	for _, raw := range entries {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			return nil, discoveryFailure("malformed Ollama response")
+		}
+		var entry struct {
+			Name         string    `json:"name"`
+			Model        string    `json:"model"`
+			Capabilities *[]string `json:"capabilities"`
+			Details      struct {
+				ContextLength int64 `json:"context_length"`
+			} `json:"details"`
+		}
+		if json.Unmarshal(raw, &entry) != nil || entry.Model == "" {
+			return nil, discoveryFailure("Ollama response contains a model without a model name")
+		}
+		if entry.Capabilities == nil {
+			return nil, discoveryFailure(fmt.Sprintf("Ollama at %s reported model %q without capabilities; upgrade Ollama", p.Endpoint, entry.Model))
+		}
+		if seen[entry.Model] {
+			continue
+		}
+		seen[entry.Model] = true
+		capabilities := *entry.Capabilities
+		if !slices.Contains(capabilities, "completion") {
+			continue
+		}
+		name := entry.Name
+		if name == "" {
+			name = entry.Model
+		}
+		result = append(result, db.ProviderModel{
+			ID: entry.Model, Name: name,
+			Tools:         slices.Contains(capabilities, "tools"),
+			Thinking:      slices.Contains(capabilities, "thinking"),
+			Vision:        slices.Contains(capabilities, "vision"),
+			ContextLength: entry.Details.ContextLength,
+		})
+	}
+	return result, nil
+}
+
+func fetchOllamaTags(ctx context.Context, client *http.Client, target, key string, bodyLeft *int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, discoveryFailure("request could not be created")
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, discoveryFailure("discovery canceled or timed out")
+		}
+		return nil, discoveryFailure("request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, discoveryFailure(fmt.Sprintf("provider returned HTTP %d", resp.StatusCode))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, *bodyLeft+1))
+	if err != nil {
+		return nil, discoveryFailure("response could not be read")
+	}
+	if int64(len(body)) > *bodyLeft {
+		return nil, discoveryFailure("response body limit exceeded")
+	}
+	*bodyLeft -= int64(len(body))
+	return body, nil
 }
 
 func parseGeminiModelPage(body []byte) ([]db.ProviderModel, bool, string, error) {

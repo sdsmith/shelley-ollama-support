@@ -61,6 +61,41 @@ export const PROVIDER_TAB_LABELS: Record<ProviderType, string> = {
   "gemini-interactions": "Gemini Interactions",
 };
 
+// Ollama is a provider-connection type only: it never appears in the single
+// custom-model form.
+export type ProviderConnectionType = ProviderType | "ollama";
+
+export const CONNECTION_ENDPOINTS: Record<ProviderConnectionType, string> = {
+  ...DEFAULT_ENDPOINTS,
+  ollama: "",
+};
+
+export const CONNECTION_ENDPOINT_PRESETS: Record<
+  ProviderConnectionType,
+  { name: string; url: string }[]
+> = {
+  ...ENDPOINT_PRESETS,
+  ollama: [
+    { name: "Local Ollama", url: "http://localhost:11434/v1" },
+    { name: "Docker host", url: "http://host.docker.internal:11434/v1" },
+  ],
+};
+
+export function connectionEndpointPresetsFor(provider: ProviderConnectionType) {
+  if (provider === "ollama") return CONNECTION_ENDPOINT_PRESETS.ollama;
+  return endpointPresetsFor(provider, true);
+}
+
+export const CONNECTION_PROVIDER_LABELS: Record<ProviderConnectionType, string> = {
+  ...PROVIDER_LABELS,
+  ollama: "Ollama",
+};
+
+export const CONNECTION_PROVIDER_TAB_LABELS: Record<ProviderConnectionType, string> = {
+  ...PROVIDER_TAB_LABELS,
+  ollama: "Ollama",
+};
+
 // Autocomplete suggestions offered for the model-name field, per provider.
 export const DEFAULT_MODELS: Record<ProviderType, { name: string; model_name: string }[]> = {
   anthropic: [

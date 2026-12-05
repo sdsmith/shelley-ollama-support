@@ -177,6 +177,64 @@ func TestE2EModelProvidersAddDialogPresetsAndFailures(t *testing.T) {
 	})
 }
 
+func TestE2EModelProvidersOllamaTabAndBlankKey(t *testing.T) {
+	e2e(t, useful(0), `The Connect dialog offers Ollama with an optional API key, presets, and a discovered model count. The screen is the default 393x727 phone. `+menusOpenModelPickerHow+`The server is faked: there are no custom models and no providers yet; checking a provider answers one model, "gpt-oss:20b" (named "GPT OSS"); connecting saves the provider under the display name "Ollama (ollama.example.test)" with one model. Call "connect input" returns the provider_type, endpoint, api_key, and display_name fields of the last connect request the page sent ("none" before one). Name elements by ARIA role and accessible name, as Playwright's getByRole does; "named X" means an exact name match. "The form" is the element with data-testid "model-provider-form". Perform the steps in order. 1. Navigate to /new and open the model picker. 2. Click the button named "Manage Models", then the button named "+ Add Models". 3. Click the form's button named "Ollama". The form's data-testid "provider-endpoint" input should have the value "" (empty). 4. Click the form's button named "Endpoint", then the menu item (role "menuitem") whose name starts with "Local Ollama". The form's data-testid "provider-endpoint" input should have the value exactly "http://localhost:11434/v1". 5. Click the form's button named "Endpoint", then the menu item (role "menuitem") whose name starts with "Docker host". The form's data-testid "provider-endpoint" input should have the value exactly "http://host.docker.internal:11434/v1". 6. Fill the form's data-testid "provider-endpoint" input with "http://ollama.example.test/v1". The form's data-testid "provider-api-key" input should have the value "". The form's button named "Check models" should be enabled. 7. Leave the API key blank and click "Check models". The form's element with role "status" should contain "1 chat models: gpt-oss:20b". 8. Click the form's button named "Connect". The form should be hidden. 9. Call "connect input": it must return exactly {"api_key":"","display_name":"","endpoint":"http://ollama.example.test/v1","provider_type":"ollama"}. 10. The element with data-testid "provider-connection" should contain the text "Ollama (ollama.example.test)" and the text "http://ollama.example.test/v1".`, func(s *shelley) {
+		const providerID = "ollama-1"
+		saved := map[string]any{
+			"provider_id": providerID, "provider_type": "ollama",
+			"endpoint": "http://ollama.example.test/v1", "display_name": "Ollama (ollama.example.test)",
+			"has_api_key": false, "model_count": 1,
+		}
+		var mu sync.Mutex
+		var connectInput map[string]any
+		connected := false
+		s.route("/api/models", func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if !connected {
+				writeJSON(w, []any{})
+				return
+			}
+			writeJSON(w, []any{map[string]any{
+				"id": "provider:YWNjb3VudA:bW9kZWw", "display_name": "GPT OSS",
+				"source": "Ollama (ollama.example.test)", "source_id": providerID,
+				"base_url": "http://ollama.example.test/v1", "api_type": "ollama", "ready": true,
+			}})
+		})
+		s.route("/api/custom-models", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, []any{})
+		})
+		s.route("/api/model-providers/check", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, []any{map[string]any{"id": "gpt-oss:20b", "name": "GPT OSS"}})
+		})
+		s.route("/api/model-providers", func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch r.Method {
+			case "GET":
+				if connected {
+					writeJSON(w, []any{saved})
+				} else {
+					writeJSON(w, []any{})
+				}
+			case "POST":
+				connectInput = object(readBody(r))
+				connected = true
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				w.Write([]byte(mustJSON(saved)))
+			default:
+				s.pass.ServeHTTP(w, r)
+			}
+		})
+		s.call("connect input", func() string {
+			mu.Lock()
+			defer mu.Unlock()
+			return modelProvidersSubset(connectInput, "provider_type", "endpoint", "api_key", "display_name")
+		})
+	})
+}
+
 func TestE2EModelProvidersConnectNotDismissedWhileSaving(t *testing.T) {
 	e2e(t, useful(0), `A provider's Connect cannot be dismissed while it is saving. The screen is the default 393x727 phone. `+menusOpenModelPickerHow+`The server is faked: there are no models and no providers. Connecting a provider waits until call "release", then saves "Pending account". Name elements by ARIA role and accessible name, as Playwright's getByRole does; "named X" means an exact name match. "The form" is the element with data-testid "model-provider-form". Perform the steps in order. 1. Navigate to /new and open the model picker. Click the button named "Manage Models", then the button named "+ Add Models". 2. Fill the form's data-testid "provider-api-key" input with "secret" and its data-testid "provider-display-name" input with "Pending account". 3. Click the form's button named "Connect". The form's button named "Saving…" should be disabled, and data-testid "model-mode-single" should be disabled. 4. Click the button whose name contains "Close modal" inside the last element with role "dialog": the form should still be visible. 5. Press Escape: the form should still be visible. 6. Call "release". 7. The form should be hidden, and data-testid "provider-connection" should contain the text "Pending account".`, func(s *shelley) {
 		saved := map[string]any{

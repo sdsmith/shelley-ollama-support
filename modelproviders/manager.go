@@ -87,7 +87,7 @@ func (m *Manager) Check(ctx context.Context, id string, input Input) ([]db.Provi
 	if err != nil {
 		return nil, err
 	}
-	if p.APIKey == "" {
+	if p.APIKey == "" && p.ProviderType != "ollama" {
 		return nil, fmt.Errorf("%w: api_key is required", ErrInvalid)
 	}
 	return m.discover(ctx, p)
@@ -98,7 +98,7 @@ func (m *Manager) Create(ctx context.Context, input Input) (Connection, error) {
 	if err != nil {
 		return Connection{}, err
 	}
-	if p.APIKey == "" {
+	if p.APIKey == "" && p.ProviderType != "ollama" {
 		return Connection{}, fmt.Errorf("%w: api_key is required", ErrInvalid)
 	}
 	var id [16]byte
@@ -221,6 +221,9 @@ func (m *Manager) prepare(ctx context.Context, p *db.ModelProvider) error {
 	}
 	if p.DisplayName == "" {
 		p.DisplayName = sourceLabel(p.Endpoint)
+		if p.ProviderType == "ollama" {
+			p.DisplayName = "Ollama (" + p.DisplayName + ")"
+		}
 		for n, base := 2, p.DisplayName; names[p.DisplayName]; n++ {
 			p.DisplayName = fmt.Sprintf("%s (%d)", base, n)
 		}
@@ -233,16 +236,26 @@ func isGeminiProvider(providerType string) bool {
 }
 
 func candidate(input Input, old *db.ModelProvider) (db.ModelProvider, error) {
-	if input.ProviderType != "anthropic" && input.ProviderType != "openai" && input.ProviderType != "openai-responses" && !isGeminiProvider(input.ProviderType) {
-		return db.ModelProvider{}, fmt.Errorf("%w: unsupported provider_type", ErrInvalid)
+	switch input.ProviderType {
+	case "anthropic", "openai", "openai-responses", "ollama":
+	default:
+		if !isGeminiProvider(input.ProviderType) {
+			return db.ModelProvider{}, fmt.Errorf("%w: unsupported provider_type", ErrInvalid)
+		}
 	}
 	endpoint, err := canonicalEndpoint(input.Endpoint)
 	if err != nil {
 		return db.ModelProvider{}, err
 	}
+	if input.ProviderType == "ollama" {
+		u, _ := url.Parse(endpoint)
+		if !strings.HasSuffix(u.Path, "/v1") {
+			return db.ModelProvider{}, fmt.Errorf("%w: Ollama endpoint must end in /v1; add /v1 to the base (for example %s/v1)", ErrInvalid, endpoint)
+		}
+	}
 	key := strings.TrimSpace(input.APIKey)
 	if key == "" && old != nil {
-		if endpointOrigin(old.Endpoint) != endpointOrigin(endpoint) {
+		if input.ProviderType != "ollama" && endpointOrigin(old.Endpoint) != endpointOrigin(endpoint) {
 			return db.ModelProvider{}, fmt.Errorf("%w: api_key is required when the endpoint origin changes", ErrInvalid)
 		}
 		key = old.APIKey
