@@ -26,18 +26,26 @@ func (rt cloudRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // ollamaCloudUpstream runs a fake Ollama server serving tagsJSON at the native
-// root of the cloud endpoint, and the http client that sends ollama.com
-// requests to it. auth reports the Authorization header of the last discovery
-// request.
-func ollamaCloudUpstream(t *testing.T, tagsJSON string) (*httptest.Server, func() string, *http.Client) {
+// root of the cloud endpoint and, when showJSON is not empty, showJSON at
+// /api/show, plus the http client that sends ollama.com requests to it. auth
+// reports the Authorization header of the last discovery request.
+func ollamaCloudUpstream(t *testing.T, tagsJSON, showJSON string) (*httptest.Server, func() string, *http.Client) {
 	t.Helper()
 	auth := ""
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/tags" {
+		auth = r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, tagsJSON)
+		case "/api/show":
+			if showJSON == "" {
+				t.Errorf("unexpected /api/show request")
+				return
+			}
+			fmt.Fprint(w, showJSON)
+		default:
 			t.Errorf("discovery path = %q", r.URL.Path)
 		}
-		auth = r.Header.Get("Authorization")
-		fmt.Fprint(w, tagsJSON)
 	}))
 	target, err := url.Parse(upstream.URL)
 	if err != nil {
@@ -58,7 +66,7 @@ func TestOllamaCloudRequiresAPIKey(t *testing.T) {
 }
 
 func TestOllamaCloudUpdateKeepsTheOnlyPossibleKeyRule(t *testing.T) {
-	upstream, _, client := ollamaCloudUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`)
+	upstream, _, client := ollamaCloudUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`, ollamaShowNoContext)
 	defer upstream.Close()
 	manager, _ := testManager(t, client)
 	blank, err := manager.Create(t.Context(), Input{ProviderType: "ollama", Endpoint: "http://localhost:11434/v1"})
@@ -81,7 +89,7 @@ func TestOllamaCloudUpdateKeepsTheOnlyPossibleKeyRule(t *testing.T) {
 }
 
 func TestOllamaCloudLifecycle(t *testing.T) {
-	upstream, auth, client := ollamaCloudUpstream(t, `{"models":[{"model":"gpt-oss:20b","name":"GPT OSS","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`)
+	upstream, auth, client := ollamaCloudUpstream(t, `{"models":[{"model":"gpt-oss:20b","name":"GPT OSS","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`, "")
 	defer upstream.Close()
 	manager, database := testManager(t, client)
 	input := Input{ProviderType: "ollama", Endpoint: "https://ollama.com/v1", APIKey: "secret"}

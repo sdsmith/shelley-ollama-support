@@ -174,6 +174,7 @@ func fetchModelPage(ctx context.Context, client *http.Client, providerType, targ
 
 // discoverOllama uses Ollama's native model list: the stored endpoint is the
 // OpenAI-compatible /v1 base, so the native root is that base without /v1.
+// Context lengths the list does not report are enriched through /api/show.
 func discoverOllama(ctx context.Context, client *http.Client, p db.ModelProvider, bodyLeft *int64) ([]db.ProviderModel, error) {
 	target := strings.TrimSuffix(strings.TrimRight(p.Endpoint, "/"), "/v1") + "/api/tags"
 	body, err := fetchOllamaTags(ctx, client, target, p.APIKey, bodyLeft)
@@ -223,15 +224,105 @@ func discoverOllama(ctx context.Context, client *http.Client, p db.ModelProvider
 		if name == "" {
 			name = entry.Model
 		}
-		result = append(result, db.ProviderModel{
+		item := db.ProviderModel{
 			ID: entry.Model, Name: name,
 			Tools:         slices.Contains(capabilities, "tools"),
 			Thinking:      slices.Contains(capabilities, "thinking"),
 			Vision:        slices.Contains(capabilities, "vision"),
 			ContextLength: entry.Details.ContextLength,
-		})
+		}
+		if item.ContextLength == 0 {
+			length, ok, err := enrichOllamaContext(ctx, client, p, entry.Model, bodyLeft)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				item.ContextLength = length
+			}
+		}
+		result = append(result, item)
 	}
 	return result, nil
+}
+
+// enrichOllamaContext discovers the context length of a model that the native
+// model list did not report: one POST <native-root>/api/show, whose
+// model_info names the context length. Any failure fails the whole discovery
+// with an error naming the model, like the missing-capabilities check.
+func enrichOllamaContext(ctx context.Context, client *http.Client, p db.ModelProvider, model string, bodyLeft *int64) (int64, bool, error) {
+	fail := func() error {
+		return discoveryFailure(fmt.Sprintf("Ollama at %s did not report the context length of %q", p.Endpoint, model))
+	}
+	payload, _ := json.Marshal(map[string]string{"model": model})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimSuffix(strings.TrimRight(p.Endpoint, "/"), "/v1")+"/api/show",
+		bytes.NewReader(payload))
+	if err != nil {
+		return 0, false, fail()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if p.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+p.APIKey)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, false, fail()
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, false, fail()
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, *bodyLeft+1))
+	if err != nil {
+		return 0, false, fail()
+	}
+	if int64(len(body)) > *bodyLeft {
+		return 0, false, fail()
+	}
+	*bodyLeft -= int64(len(body))
+	length, ok, err := modelInfoContextLength(body)
+	if err != nil {
+		return 0, false, fail()
+	}
+	return length, ok, nil
+}
+
+// modelInfoContextLength returns the first integer context_length in an
+// /api/show response's model_info, matching the bare context_length key or
+// the family-keyed <family>.context_length form; document order decides and
+// a non-integer value counts as absent.
+func modelInfoContextLength(body []byte) (int64, bool, error) {
+	malformed := fmt.Errorf("malformed Ollama show response")
+	var show struct {
+		ModelInfo json.RawMessage `json:"model_info"`
+	}
+	if json.Unmarshal(body, &show) != nil || len(bytes.TrimSpace(show.ModelInfo)) == 0 {
+		return 0, false, malformed
+	}
+	dec := json.NewDecoder(bytes.NewReader(show.ModelInfo))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return 0, false, malformed
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return 0, false, malformed
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return 0, false, malformed
+		}
+		name, _ := key.(string)
+		if name != "context_length" && !strings.HasSuffix(name, ".context_length") {
+			continue
+		}
+		var length int64
+		if json.Unmarshal(value, &length) == nil {
+			return length, true, nil
+		}
+	}
+	return 0, false, nil
 }
 
 func fetchOllamaTags(ctx context.Context, client *http.Client, target, key string, bodyLeft *int64) ([]byte, error) {

@@ -12,18 +12,30 @@ import (
 	"shelley.exe.dev/models"
 )
 
-func ollamaUpstream(t *testing.T, modelsJSON string) *httptest.Server {
+// ollamaUpstream serves tagsJSON at /api/tags and showJSON at /api/show; an
+// empty showJSON means discovery must not ask for a context length.
+func ollamaUpstream(t *testing.T, tagsJSON, showJSON string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/tags" {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, tagsJSON)
+		case "/api/show":
+			if showJSON == "" {
+				t.Errorf("unexpected /api/show request")
+				return
+			}
+			fmt.Fprint(w, showJSON)
+		default:
 			t.Errorf("discovery path = %q", r.URL.Path)
 		}
-		fmt.Fprint(w, modelsJSON)
 	}))
 }
 
+const ollamaShowNoContext = `{"model_info":{}}`
+
 func TestOllamaProviderLifecycle(t *testing.T) {
-	upstream := ollamaUpstream(t, `{"models":[{"model":"gpt-oss:20b","name":"GPT OSS","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`)
+	upstream := ollamaUpstream(t, `{"models":[{"model":"gpt-oss:20b","name":"GPT OSS","capabilities":["completion","tools","thinking","vision"],"details":{"context_length":131072}}]}`, "")
 	defer upstream.Close()
 	manager, database := testManager(t, upstream.Client())
 
@@ -79,7 +91,14 @@ func TestOllamaProviderBlankKeyKeepsExistingKey(t *testing.T) {
 	seen := ""
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Get("Authorization")
-		fmt.Fprint(w, `{"models":[{"model":"m","capabilities":["completion"]}]}`)
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[{"model":"m","capabilities":["completion"]}]}`)
+		case "/api/show":
+			fmt.Fprint(w, ollamaShowNoContext)
+		default:
+			t.Errorf("discovery path = %q", r.URL.Path)
+		}
 	}))
 	defer upstream.Close()
 	manager, database := testManager(t, upstream.Client())
@@ -101,9 +120,9 @@ func TestOllamaProviderBlankKeyKeepsExistingKey(t *testing.T) {
 }
 
 func TestOllamaProviderOriginChangeAllowedWithBlankKey(t *testing.T) {
-	first := ollamaUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`)
+	first := ollamaUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`, ollamaShowNoContext)
 	defer first.Close()
-	second := ollamaUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`)
+	second := ollamaUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`, ollamaShowNoContext)
 	defer second.Close()
 	manager, database := testManager(t, first.Client())
 	created, err := manager.Create(t.Context(), Input{
@@ -124,7 +143,7 @@ func TestOllamaProviderOriginChangeAllowedWithBlankKey(t *testing.T) {
 }
 
 func TestOllamaProviderDuplicateNamesAndConnections(t *testing.T) {
-	upstream := ollamaUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`)
+	upstream := ollamaUpstream(t, `{"models":[{"model":"m","capabilities":["completion"]}]}`, ollamaShowNoContext)
 	defer upstream.Close()
 	manager, _ := testManager(t, upstream.Client())
 	first, err := manager.Create(t.Context(), Input{ProviderType: "ollama", Endpoint: upstream.URL + "/v1"})

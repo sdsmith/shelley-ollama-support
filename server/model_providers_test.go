@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +48,61 @@ func TestModelProviderCheckReturnsOllamaCapabilities(t *testing.T) {
 	if found[0] != want {
 		t.Fatalf("model = %+v, want %+v", found[0], want)
 	}
+}
+
+func TestOllamaCloudEnrichedContextReachesModelList(t *testing.T) {
+	var shows []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[{"model":"big","capabilities":["completion"]}]}`)
+		case "/api/show":
+			body, _ := io.ReadAll(r.Body)
+			shows = append(shows, string(body))
+			fmt.Fprint(w, `{"model_info":{"gptoss.context_length":1048576}}`)
+		default:
+			t.Errorf("path = %q", r.URL.Path)
+		}
+	}))
+	defer upstream.Close()
+	database, cleanup := db.NewTestDB(t)
+	defer cleanup()
+	registry, err := models.NewManager(&models.Config{DB: database})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: database, llmManager: registry, logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
+	s.modelProviders = modelproviders.New(database, registry, upstream.Client())
+	rec := httptest.NewRecorder()
+	body := fmt.Sprintf(`{"provider_type":"ollama","endpoint":%q,"api_key":"secret"}`, upstream.URL+"/v1")
+	s.handleCreateModelProvider(rec, httptest.NewRequest(http.MethodPost, "/api/model-providers", strings.NewReader(body)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	if !slices.Equal(shows, []string{`{"model":"big"}`}) {
+		t.Fatalf("/api/show bodies = %q", shows)
+	}
+	var connection modelproviders.Connection
+	if err := json.Unmarshal(rec.Body.Bytes(), &connection); err != nil {
+		t.Fatal(err)
+	}
+	listRec := httptest.NewRecorder()
+	s.handleModels(listRec, httptest.NewRequest(http.MethodGet, "/api/models", nil))
+	var got []ModelInfo
+	if err := json.NewDecoder(listRec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	id := models.ProviderRouteID(connection.ProviderID, "big")
+	for _, m := range got {
+		if m.ID != id {
+			continue
+		}
+		if m.MaxContextTokens != 1048576 {
+			t.Fatalf("route = %+v, want max context 1048576", m)
+		}
+		return
+	}
+	t.Fatalf("model list is missing %s: %s", id, listRec.Body.String())
 }
 
 func TestModelProviderHandlersWithoutManager(t *testing.T) {
