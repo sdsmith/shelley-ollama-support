@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -202,14 +203,23 @@ func (m *Manager) findWorkhorseModelID(conversationModelID string) (string, bool
 	return m.findWorkhorseModelIDMatching(conversationModelID, nil)
 }
 
+// isOllamaCloudBaseURL reports whether a route's base URL points at Ollama
+// Cloud: its host is ollama.com.
+func isOllamaCloudBaseURL(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	return err == nil && u.Hostname() == "ollama.com"
+}
+
 func (m *Manager) findWorkhorseModelIDMatching(conversationModelID string, eligible func(string) bool) (string, bool) {
 	info := m.GetModelInfo(conversationModelID)
 	if info == nil || info.Provider == ProviderBuiltIn {
 		return "", false
 	}
-	// Ollama conversations keep background work on the local conversation
-	// model: never another local model and never a cloud workhorse.
-	if info.Provider == ProviderOllama {
+	// Local Ollama conversations keep background work on the conversation
+	// model: never another model and never leaving the server. Ollama Cloud
+	// conversations (base-URL host ollama.com) follow the standard
+	// selection below, like any custom provider route.
+	if info.Provider == ProviderOllama && !isOllamaCloudBaseURL(info.BaseURL) {
 		if eligible != nil && !eligible(conversationModelID) {
 			return "", false
 		}
