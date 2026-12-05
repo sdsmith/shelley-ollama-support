@@ -13,8 +13,10 @@ import (
 	"shelley.exe.dev/models/modelsdev"
 )
 
-// ollamaOutputCap is the largest output request made to a local model. The
-// context window lowers it when the snapshot reports one.
+// ollamaOutputCap is the output request for Ollama routes whose model the
+// models.dev catalog does not know exactly (all local endpoints, and unknown
+// cloud models). A known snapshot context lowers it; an exact catalog match
+// lifts it.
 const ollamaOutputCap = 32768
 
 func ProviderModelEligible(endpoint, upstreamID string) bool {
@@ -183,6 +185,11 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 		model.ImageSupport = "no"
 		model.ReasoningSupport = "no"
 		model.MaxTokens = ollamaOutputCap
+		if exact && known.OutputLimit > 0 {
+			// Only cloud endpoints resolve against a catalog (ollama-cloud);
+			// the catalog's output limit replaces the cap there.
+			model.MaxTokens = int64(known.OutputLimit)
+		}
 		if snapshot != nil {
 			if snapshot.Vision {
 				model.ImageSupport = "yes"
