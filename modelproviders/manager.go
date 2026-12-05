@@ -73,7 +73,9 @@ func (m *Manager) List(ctx context.Context) ([]Connection, error) {
 	return result, nil
 }
 
-// Check discovers models without persisting credentials or changing the catalog.
+// Check discovers models without persisting credentials or changing the
+// catalog; a cloud ollama connection also proves the key with a minimal
+// billable chat probe, without persisting anything.
 func (m *Manager) Check(ctx context.Context, id string, input Input) ([]db.ProviderModel, error) {
 	var old *db.ModelProvider
 	if id != "" {
@@ -94,7 +96,7 @@ func (m *Manager) Check(ctx context.Context, id string, input Input) ([]db.Provi
 	if err != nil {
 		return nil, err
 	}
-	if isOllamaCloudEndpoint(p.Endpoint) && len(found) > 0 {
+	if p.ProviderType == "ollama" && isOllamaCloudEndpoint(p.Endpoint) && len(found) > 0 {
 		if err := probeOllamaCloudKey(ctx, m.upstreamClient(), p, found[0]); err != nil {
 			return nil, err
 		}

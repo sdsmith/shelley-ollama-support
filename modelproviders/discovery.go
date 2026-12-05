@@ -17,8 +17,11 @@ import (
 	"shelley.exe.dev/models"
 )
 
+// probeTimeout bounds the cloud key probe with the same window as
+// discoveryTimeout today, named apart so a future divergence is visible.
 const (
 	discoveryTimeout    = 30 * time.Second
+	probeTimeout        = 30 * time.Second
 	discoveryBodyLimit  = 4 << 20
 	discoveryPageLimit  = 50
 	discoveryModelLimit = 10000
@@ -303,7 +306,7 @@ func enrichOllamaContext(ctx context.Context, client *http.Client, p db.ModelPro
 // unauthorized discovery error naming ollama.com; any other probe failure
 // fails the Check without echoing the upstream response.
 func probeOllamaCloudKey(ctx context.Context, client http.Client, p db.ModelProvider, model db.ProviderModel) error {
-	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	status := 0
 	client.Transport = probeRoundTripper{base: client.Transport, status: &status}
@@ -325,7 +328,9 @@ func probeOllamaCloudKey(ctx context.Context, client http.Client, p db.ModelProv
 
 // probeRoundTripper forwards to base and remembers the latest response's
 // status, so the probe can classify the chat request's verdict by the HTTP
-// status the adapter error reduces to text.
+// status the adapter error reduces to text. Its response body is capped at
+// discoveryBodyLimit like every discovery read. A truncation surfaces as the
+// adapter's decode error and fails the probe with the generic verdict.
 type probeRoundTripper struct {
 	base   http.RoundTripper
 	status *int
@@ -338,6 +343,10 @@ func (rt probeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	resp, err := rt.base.RoundTrip(req)
 	if err == nil {
 		*rt.status = resp.StatusCode
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.LimitReader(resp.Body, discoveryBodyLimit), resp.Body}
 	}
 	return resp, err
 }
