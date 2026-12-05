@@ -13,6 +13,10 @@ import (
 	"shelley.exe.dev/models/modelsdev"
 )
 
+// ollamaOutputCap is the largest output request made to a local model. The
+// context window lowers it when the snapshot reports one.
+const ollamaOutputCap = 32768
+
 func ProviderModelEligible(endpoint, upstreamID string) bool {
 	if known, ok := modelsdev.LookupProviderModel(endpoint, upstreamID); ok {
 		return known.Chat
@@ -142,9 +146,13 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 		DisplayName: wire, ProviderType: row.ProviderType, Endpoint: row.Endpoint, ApiKey: row.APIKey,
 		MaxTokens: 8192, ImageSupport: "no", ReasoningSupport: "no",
 	}
-	for _, item := range row.Models {
-		if item.ID == wire && item.Name != "" {
-			model.DisplayName = item.Name
+	var snapshot *db.ProviderModel
+	for i := range row.Models {
+		if row.Models[i].ID == wire {
+			snapshot = &row.Models[i]
+			if snapshot.Name != "" {
+				model.DisplayName = snapshot.Name
+			}
 			break
 		}
 	}
@@ -165,8 +173,21 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 	case "anthropic":
 		model.Endpoint = strings.TrimRight(row.Endpoint, "/") + "/messages"
 		apiType = APITypeAnthropicMessages
-	case "openai", "ollama":
+	case "openai":
 		apiType = APITypeOpenAIChat
+	case "ollama":
+		apiType = APITypeOllama
+		// Capabilities come from the snapshot, never from models.dev.
+		model.ImageSupport = "no"
+		model.MaxTokens = ollamaOutputCap
+		if snapshot != nil {
+			if snapshot.Vision {
+				model.ImageSupport = "yes"
+			}
+			if snapshot.ContextLength > 0 && snapshot.ContextLength < model.MaxTokens {
+				model.MaxTokens = snapshot.ContextLength
+			}
+		}
 	case "openai-responses":
 		apiType = APITypeOpenAIResponses
 	case "gemini", "gemini-interactions":
@@ -199,10 +220,13 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 		label = row.Endpoint
 	}
 	provider := ProviderOpenAI
-	if row.ProviderType == "anthropic" {
+	switch {
+	case row.ProviderType == "anthropic":
 		provider = ProviderAnthropic
-	} else if isGemini {
+	case isGemini:
 		provider = ProviderGemini
+	case row.ProviderType == "ollama":
+		provider = ProviderOllama
 	}
 	return serviceEntry{
 		service: service, provider: provider, modelID: model.ModelID, sourceID: row.ProviderID,

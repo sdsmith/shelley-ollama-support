@@ -80,6 +80,7 @@ var providerNames = map[Provider]string{
 	ProviderAnthropic: "Anthropic",
 	ProviderFireworks: "Fireworks",
 	ProviderGemini:    "Gemini",
+	ProviderOllama:    "Ollama",
 	ProviderBuiltIn:   "Shelley",
 }
 

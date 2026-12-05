@@ -151,6 +151,7 @@ export const API_TYPE_LABELS: Record<string, string> = {
   "openai-responses": "OpenAI (Responses API)",
   gemini: "Google Gemini",
   "gemini-interactions": "Google Gemini (Interactions API)",
+  ollama: "Ollama",
   builtin: "Built-in",
 };
 

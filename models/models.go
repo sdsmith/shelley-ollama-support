@@ -34,6 +34,7 @@ const (
 	ProviderFireworks Provider = "fireworks"
 	ProviderGemini    Provider = "gemini"
 	ProviderXAI       Provider = "xai"
+	ProviderOllama    Provider = "ollama"
 	ProviderBuiltIn   Provider = "builtin"
 )
 
@@ -63,6 +64,7 @@ const (
 	APITypeOpenAIChat         APIType = "openai-chat-completions"
 	APITypeGemini             APIType = "gemini"
 	APITypeGeminiInteractions APIType = "gemini-interactions"
+	APITypeOllama             APIType = "ollama"
 	APITypeBuiltIn            APIType = "builtin"
 )
 

@@ -8,6 +8,7 @@ import (
 	"shelley.exe.dev/llm/ant"
 	"shelley.exe.dev/llm/gem"
 	"shelley.exe.dev/llm/oai"
+	"shelley.exe.dev/llm/ollama"
 )
 
 // ServiceConfig is everything that legitimately differs between the places
@@ -55,6 +56,9 @@ func APIEndpoint(apiType APIType, baseURL string) string {
 		return baseURL + "/v1"
 	case APITypeGemini, APITypeGeminiInteractions:
 		return baseURL + "/v1beta"
+	case APITypeOllama:
+		// A stored Ollama base already ends in /v1.
+		return baseURL
 	}
 	return baseURL
 }
@@ -98,6 +102,11 @@ func NewService(cfg ServiceConfig) llm.Service {
 			Model: cfg.Model, SupportsImages_: cfg.SupportsImages, MaxTokens: cfg.MaxTokens,
 			ReasoningEffort: cfg.ReasoningEffort,
 		}
+	case APITypeOllama:
+		return ollama.New(ollama.Config{
+			URL: cfg.URL, APIKey: cfg.APIKey, HTTPC: cfg.HTTPC,
+			Model: cfg.Model, SupportsImages: cfg.SupportsImages, MaxTokens: cfg.MaxTokens,
+		})
 	}
 	return nil
 }
@@ -109,9 +118,9 @@ var customAPITypes = map[string]APIType{
 	"openai-responses":    APITypeOpenAIResponses,
 	"gemini":              APITypeGemini,
 	"gemini-interactions": APITypeGeminiInteractions,
-	// Ollama provider routes speak the OpenAI chat wire protocol; the
-	// single-model API still rejects ollama (see server/custom_models.go).
-	"ollama": APITypeOpenAIChat,
+	// Ollama provider routes use their own adapter; the single-model API still
+	// rejects ollama (see server/custom_models.go).
+	"ollama": APITypeOllama,
 }
 
 // customServiceConfig is the ServiceConfig for a custom model row. Custom
