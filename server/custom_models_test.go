@@ -754,6 +754,25 @@ func TestCustomModelGeminiInteractionsCreateAndTest(t *testing.T) {
 	}
 }
 
+// Ollama exists only in the connect-a-provider flow; every single-model
+// endpoint, including the connection test, rejects it.
+func TestCustomModelTestRejectsOllamaProvider(t *testing.T) {
+	contacted := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { contacted = true }))
+	defer upstream.Close()
+	h := NewTestHarness(t)
+	body := fmt.Sprintf(`{"provider_type":"ollama","endpoint":%q,"api_key":"key","model_name":"m"}`, upstream.URL+"/v1")
+	req := httptest.NewRequest(http.MethodPost, "/api/custom-models-test", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.server.handleTestModel(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if contacted {
+		t.Error("the rejected test request reached the upstream")
+	}
+}
+
 func TestCustomModelUpdateRejectsInvalidProvider(t *testing.T) {
 	h := NewTestHarness(t)
 	model, err := h.db.CreateModel(t.Context(), generated.CreateModelParams{

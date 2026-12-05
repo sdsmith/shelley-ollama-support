@@ -478,6 +478,11 @@ func (s *Server) handleTestModel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "provider_type, endpoint, api_key, and model_name are required", http.StatusBadRequest)
 		return
 	}
+	// Test mirrors the single-model API's accepted provider types: Ollama is a
+	// provider-connection type only and cannot back a custom model row.
+	if !validateCustomModelProvider(w, req.ProviderType) {
+		return
+	}
 	requestedMaxTokens := int64(0)
 	if req.MaxTokens != nil {
 		requestedMaxTokens = *req.MaxTokens
