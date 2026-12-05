@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"shelley.exe.dev/db"
@@ -16,11 +17,13 @@ func TestSavedOllamaProviderRoute(t *testing.T) {
 		name          string
 		context       int64
 		vision        bool
+		thinking      bool
 		wantOutputCap int
 	}{
-		{"context caps output", 131072, true, ollamaOutputCap},
-		{"small context caps output", 16000, false, 16000},
-		{"unknown context uses the ceiling", 0, false, ollamaOutputCap},
+		{"context caps output", 131072, true, true, ollamaOutputCap},
+		{"small context caps output", 16000, false, true, 16000},
+		{"unknown context uses the ceiling", 0, false, true, ollamaOutputCap},
+		{"without thinking disables reasoning", 0, false, false, ollamaOutputCap},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var gotPath, gotModel string
@@ -43,7 +46,7 @@ func TestSavedOllamaProviderRoute(t *testing.T) {
 				ProviderID: "local", ProviderType: "ollama", Endpoint: upstream.URL + "/v1",
 				DisplayName: "Local Ollama",
 				Models: []db.ProviderModel{{
-					ID: "gpt-oss:20b", Name: "GPT OSS", Tools: true, Thinking: true,
+					ID: "gpt-oss:20b", Name: "GPT OSS", Tools: true, Thinking: tc.thinking,
 					Vision: tc.vision, ContextLength: tc.context,
 				}},
 			}, "gpt-oss:20b")
@@ -57,8 +60,32 @@ func TestSavedOllamaProviderRoute(t *testing.T) {
 			if got := entry.service.SupportsImages(); got != tc.vision {
 				t.Errorf("images = %t, want %t", got, tc.vision)
 			}
-			if entry.service.(*reasoningService).SupportsServerSideWebSearch() {
+			wrapped := entry.service.(*reasoningService)
+			if wrapped.SupportsServerSideWebSearch() {
 				t.Error("Ollama route advertised server-side web search")
+			}
+			if tc.thinking {
+				if !wrapped.SupportsReasoning() {
+					t.Error("thinking model does not advertise reasoning")
+				}
+				wantLevels := []llm.ThinkingLevel{
+					llm.ThinkingLevelOff, llm.ThinkingLevelMinimal, llm.ThinkingLevelLow,
+					llm.ThinkingLevelMedium, llm.ThinkingLevelHigh, llm.ThinkingLevelXHigh,
+					llm.ThinkingLevelMax,
+				}
+				if got := wrapped.SupportedReasoningLevels(); !slices.Equal(got, wantLevels) {
+					t.Errorf("levels = %v, want %v", got, wantLevels)
+				}
+				if got := wrapped.DefaultReasoningLevel(); got != "medium" {
+					t.Errorf("default level = %q, want medium", got)
+				}
+			} else {
+				if wrapped.SupportsReasoning() {
+					t.Error("non-thinking model advertises reasoning")
+				}
+				if levels := wrapped.SupportedReasoningLevels(); levels != nil {
+					t.Errorf("levels = %v, want none", levels)
+				}
 			}
 			if _, err := entry.service.Do(t.Context(), &llm.Request{
 				Messages: []llm.Message{llm.UserStringMessage("hi")},

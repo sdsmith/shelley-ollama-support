@@ -308,6 +308,10 @@ type Service struct {
 	// ReasoningReplay controls persisted reasoning replay. The zero value and
 	// "auto" resolve from models.dev; "none" disables replay explicitly.
 	ReasoningReplay ReasoningReplay
+
+	// StreamUsage asks streaming requests to report token usage
+	// (stream_options.include_usage).
+	StreamUsage bool
 }
 
 // GPTCharsPerToken is the characters per token of GPT's tokenizer, measured
@@ -1191,7 +1195,7 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 	}
 	streaming := ir.OnStream != nil
 	req.Stream = streaming
-	if streaming && (s.ProviderName == "fireworks" || s.ProviderName == "openai") {
+	if streaming && (s.StreamUsage || s.ProviderName == "fireworks" || s.ProviderName == "openai") {
 		req.StreamOptions = &openai.StreamOptions{IncludeUsage: true}
 	}
 

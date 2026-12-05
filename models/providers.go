@@ -179,10 +179,14 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 		apiType = APITypeOllama
 		// Capabilities come from the snapshot, never from models.dev.
 		model.ImageSupport = "no"
+		model.ReasoningSupport = "no"
 		model.MaxTokens = ollamaOutputCap
 		if snapshot != nil {
 			if snapshot.Vision {
 				model.ImageSupport = "yes"
+			}
+			if snapshot.Thinking {
+				model.ReasoningSupport = "yes"
 			}
 			if snapshot.ContextLength > 0 && snapshot.ContextLength < model.MaxTokens {
 				model.MaxTokens = snapshot.ContextLength
@@ -210,8 +214,9 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 	isGemini := apiType == APITypeGemini || apiType == APITypeGeminiInteractions
 	service := wrapReasoningService(NewService(cfg), &model).(*reasoningService)
 	service.disableWebSearch = !isGemini
-	// Advertise levels without imposing a custom-model override map.
-	if !isGemini {
+	// Advertise levels without imposing a custom-model override map. Ollama
+	// advertises the exact level set from its adapter.
+	if !isGemini && row.ProviderType != "ollama" {
 		service.levels = known.Reasoning.Levels
 	}
 

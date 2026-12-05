@@ -105,7 +105,8 @@ func NewService(cfg ServiceConfig) llm.Service {
 	case APITypeOllama:
 		return ollama.New(ollama.Config{
 			URL: cfg.URL, APIKey: cfg.APIKey, HTTPC: cfg.HTTPC,
-			Model: cfg.Model, SupportsImages: cfg.SupportsImages, MaxTokens: cfg.MaxTokens,
+			Model: cfg.Model, SupportsImages: cfg.SupportsImages,
+			Thinking: !cfg.DisableReasoning, MaxTokens: cfg.MaxTokens,
 		})
 	}
 	return nil
