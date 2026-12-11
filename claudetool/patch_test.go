@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -514,6 +515,12 @@ func TestPatchTool_ErrorCases(t *testing.T) {
 		t.Error("expected not found error")
 	}
 
+	// Test missing oldText on a replace, via the tool's JSON entry point
+	result = patch.Run(ctx, json.RawMessage(`{"path":"`+testFile+`","patches":[{"operation":"replace","newText":"something"}]}`))
+	if result.Error == nil || !strings.Contains(result.Error.Error(), "oldText is required") {
+		t.Error("expected oldText required error")
+	}
+
 	// Test invalid clipboard reference
 	input.Patches = []PatchRequest{{
 		Operation:     "append_eof",
@@ -860,6 +867,64 @@ func TestPatchToolRejectsInvalidSimpleContractBeforeFilesystemAccess(t *testing.
 				t.Fatalf("error = %v, want containing %q", result.Error, tt.want)
 			}
 		})
+	}
+}
+
+func TestNestedPatchSchemaRequiresOldTextOnlyForReplace(t *testing.T) {
+	tool := (&PatchTool{WorkingDir: NewMutableWorkingDir(t.TempDir())}).Tool()
+	var schema struct {
+		Properties map[string]struct {
+			Items json.RawMessage `json:"items"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	var items struct {
+		OneOf []struct {
+			Required   []string `json:"required"`
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		} `json:"oneOf"`
+	}
+	if err := json.Unmarshal(schema.Properties["patches"].Items, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items.OneOf) != 2 {
+		t.Fatalf("oneOf has %d branches, want 2", len(items.OneOf))
+	}
+	for _, branch := range items.OneOf {
+		op, ok := branch.Properties["operation"]
+		if !ok {
+			t.Fatal("branch missing operation")
+		}
+		switch op.Enum[0] {
+		case "replace":
+			if len(op.Enum) != 1 {
+				t.Errorf("replace branch enum = %v, want [replace]", op.Enum)
+			}
+			for _, want := range []string{"operation", "oldText", "newText"} {
+				if !slices.Contains(branch.Required, want) {
+					t.Errorf("replace branch required = %v, missing %q", branch.Required, want)
+				}
+			}
+			if _, ok := branch.Properties["oldText"]; !ok {
+				t.Error("replace branch missing oldText property")
+			}
+		case "append_eof", "prepend_bof", "overwrite":
+			if len(op.Enum) != 3 {
+				t.Errorf("other branch enum = %v, want append/prepend/overwrite", op.Enum)
+			}
+			if !slices.Equal(branch.Required, []string{"operation", "newText"}) {
+				t.Errorf("other branch required = %v, want [operation newText]", branch.Required)
+			}
+			if _, ok := branch.Properties["oldText"]; ok {
+				t.Error("other branch exposes oldText")
+			}
+		default:
+			t.Fatalf("unexpected operation enum %v", op.Enum)
+		}
 	}
 }
 

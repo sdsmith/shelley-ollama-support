@@ -279,14 +279,29 @@ large overwrite. Prefer incremental replace operations over full file overwrites
       "minItems": 1,
       "description": "Patch operations to apply in order",
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["operation", "newText"],
-        "properties": {
-          "operation": {"type": "string", "enum": ["replace", "append_eof", "prepend_bof", "overwrite"]},
-          "oldText": {"type": "string"},
-          "newText": {"type": "string"}
-        }
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Substitute unique existing text.",
+            "required": ["operation", "oldText", "newText"],
+            "properties": {
+              "operation": {"type": "string", "enum": ["replace"]},
+              "oldText": {"type": "string"},
+              "newText": {"type": "string"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Append/prepend text, or replace the whole file.",
+            "required": ["operation", "newText"],
+            "properties": {
+              "operation": {"type": "string", "enum": ["append_eof", "prepend_bof", "overwrite"]},
+              "newText": {"type": "string"}
+            }
+          }
+        ]
       }
     }
   }
