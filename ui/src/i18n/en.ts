@@ -331,6 +331,7 @@ export const en: TranslationKeys = {
     "A built-in model is also named “{name}”. The model picker will show two models with this name.",
   apiKey: "API Key",
   enterApiKey: "Enter API key",
+  enterApiKeyOptional: "API key (optional)",
   maxOutputTokens: "Max output tokens",
   maxOutputTokensHelp:
     "Leave blank to use the model's published output limit. Lower it to cap response length or cost. Reasoning tokens count toward it.",

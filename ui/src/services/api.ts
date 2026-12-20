@@ -1360,8 +1360,9 @@ export const subagentUsageApi = {
 export interface CustomModel {
   model_id: string;
   display_name: string;
-  // Ollama is a provider-connection type only; a custom model row cannot use it.
-  provider_type: Exclude<ModelProviderType, "ollama">;
+  // Ollama and llama.cpp are provider-connection types only; a custom model
+  // row cannot use them.
+  provider_type: Exclude<ModelProviderType, "ollama" | "llama.cpp">;
   endpoint: string;
   has_api_key: boolean;
   model_name: string;
@@ -1454,7 +1455,8 @@ export type ModelProviderType =
   | "openai-responses"
   | "gemini"
   | "gemini-interactions"
-  | "ollama";
+  | "ollama"
+  | "llama.cpp";
 
 export interface ModelProviderInput {
   provider_type: ModelProviderType;

@@ -334,6 +334,7 @@ export const vi: TranslationKeys = {
     "Một model tích hợp cũng có tên “{name}”. Phần chọn model sẽ hiển thị hai model trùng tên này.",
   apiKey: "API Key",
   enterApiKey: "Nhập API key",
+  enterApiKeyOptional: "API key (tùy chọn)",
   maxOutputTokens: "Số token đầu ra tối đa",
   maxOutputTokensHelp:
     "Để trống để dùng giới hạn đầu ra công bố của mô hình. Giảm xuống để giới hạn độ dài hoặc chi phí của câu trả lời. Token suy luận được tính vào giới hạn này.",

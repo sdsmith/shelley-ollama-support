@@ -325,6 +325,7 @@ export const zhTW: TranslationKeys = {
   displayNameCollisionWarning: "內建模型也叫「{name}」。模型選擇器將顯示兩個同名模型。",
   apiKey: "API 金鑰",
   enterApiKey: "輸入 API 金鑰",
+  enterApiKeyOptional: "API 金鑰（選擇性）",
   maxOutputTokens: "最大輸出權杖數",
   maxOutputTokensHelp:
     "留空則使用模型公布的輸出上限。降低該值可限制回應長度或成本。推理權杖也計入此上限。",

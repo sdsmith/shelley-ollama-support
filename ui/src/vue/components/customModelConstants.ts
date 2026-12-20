@@ -63,11 +63,12 @@ export const PROVIDER_TAB_LABELS: Record<ProviderType, string> = {
 
 // Ollama is a provider-connection type only: it never appears in the single
 // custom-model form.
-export type ProviderConnectionType = ProviderType | "ollama";
+export type ProviderConnectionType = ProviderType | "ollama" | "llama.cpp";
 
 export const CONNECTION_ENDPOINTS: Record<ProviderConnectionType, string> = {
   ...DEFAULT_ENDPOINTS,
   ollama: "",
+  "llama.cpp": "",
 };
 
 export const CONNECTION_ENDPOINT_PRESETS: Record<
@@ -80,6 +81,7 @@ export const CONNECTION_ENDPOINT_PRESETS: Record<
     { name: "Docker host", url: "http://host.docker.internal:11434/v1" },
     { name: "Ollama Cloud", url: "https://ollama.com/v1" },
   ],
+  "llama.cpp": [{ name: "Local llama.cpp", url: "http://localhost:8080/v1" }],
 };
 
 // isOllamaCloudEndpoint reports whether the endpoint the user entered points at
@@ -94,17 +96,20 @@ export function isOllamaCloudEndpoint(endpoint: string) {
 
 export function connectionEndpointPresetsFor(provider: ProviderConnectionType) {
   if (provider === "ollama") return CONNECTION_ENDPOINT_PRESETS.ollama;
+  if (provider === "llama.cpp") return CONNECTION_ENDPOINT_PRESETS["llama.cpp"];
   return endpointPresetsFor(provider, true);
 }
 
 export const CONNECTION_PROVIDER_LABELS: Record<ProviderConnectionType, string> = {
   ...PROVIDER_LABELS,
   ollama: "Ollama",
+  "llama.cpp": "llama.cpp",
 };
 
 export const CONNECTION_PROVIDER_TAB_LABELS: Record<ProviderConnectionType, string> = {
   ...PROVIDER_TAB_LABELS,
   ollama: "Ollama",
+  "llama.cpp": "llama.cpp",
 };
 
 // Autocomplete suggestions offered for the model-name field, per provider.
@@ -163,6 +168,7 @@ export const API_TYPE_LABELS: Record<string, string> = {
   gemini: "Google Gemini",
   "gemini-interactions": "Google Gemini (Interactions API)",
   ollama: "Ollama",
+  "llama.cpp": "llama.cpp",
   builtin: "Built-in",
 };
 

@@ -325,6 +325,7 @@ export const zhCN: TranslationKeys = {
   displayNameCollisionWarning: "内置模型也叫“{name}”。模型选择器将显示两个同名模型。",
   apiKey: "API 密钥",
   enterApiKey: "输入 API 密钥",
+  enterApiKeyOptional: "API 密钥（可选）",
   maxOutputTokens: "最大输出令牌数",
   maxOutputTokensHelp:
     "留空则使用模型公布的输出上限。降低该值可限制回答长度或成本。推理令牌也计入此上限。",

@@ -333,6 +333,7 @@ export const ja: TranslationKeys = {
     "組み込みモデルにも「{name}」という名前があります。モデル選択に同じ名前のモデルが2つ表示されます。",
   apiKey: "APIキー",
   enterApiKey: "APIキーを入力",
+  enterApiKeyOptional: "APIキー（任意）",
   maxOutputTokens: "最大出力トークン数",
   maxOutputTokensHelp:
     "空欄にするとモデルの公開出力上限を使用します。応答の長さやコストを抑えたい場合は小さくしてください。推論トークンもこの上限に含まれます。",

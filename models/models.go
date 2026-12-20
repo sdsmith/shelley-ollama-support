@@ -35,6 +35,7 @@ const (
 	ProviderGemini    Provider = "gemini"
 	ProviderXAI       Provider = "xai"
 	ProviderOllama    Provider = "ollama"
+	ProviderLlamaCpp  Provider = "llama.cpp"
 	ProviderBuiltIn   Provider = "builtin"
 )
 
@@ -65,6 +66,7 @@ const (
 	APITypeGemini             APIType = "gemini"
 	APITypeGeminiInteractions APIType = "gemini-interactions"
 	APITypeOllama             APIType = "ollama"
+	APITypeLlamaCpp           APIType = "llama.cpp"
 	APITypeBuiltIn            APIType = "builtin"
 )
 

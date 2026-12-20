@@ -3187,7 +3187,7 @@ func (s *Server) getModelList() []ModelInfo {
 				info.APIType = modelInfo.APIType
 				info.APIModelName = modelInfo.APIModelName
 				info.SupportsTools = modelInfo.SupportsTools
-				if modelInfo.APIType == string(models.APITypeOllama) {
+				if reportsOwnMetadataAPIType(modelInfo.APIType) {
 					info.MaxContextTokens = int(modelInfo.ContextLength)
 				} else {
 					info.MaxContextTokens, _ = modelsdev.LookupContextLimit(modelInfo.BaseURL, modelInfo.APIModelName)
@@ -3203,6 +3203,13 @@ func (s *Server) getModelList() []ModelInfo {
 // assignModelTiers stamps each ready model with its tier (1 or 2) based on the
 // set of ready models and the curated shadow relationships in package models.
 // Not-ready models are left at their zero tier (omitted from JSON).
+// reportsOwnMetadataAPIType reports whether a model's wire protocol is one
+// that reports its own metadata (ollama, llama.cpp), so the model list takes
+// its context length from discovery instead of models.dev.
+func reportsOwnMetadataAPIType(apiType string) bool {
+	return apiType == string(models.APITypeOllama) || apiType == string(models.APITypeLlamaCpp)
+}
+
 func assignModelTiers(modelList []ModelInfo) {
 	var readyIDs []string
 	for _, m := range modelList {

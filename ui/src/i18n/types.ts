@@ -325,6 +325,7 @@ export interface TranslationKeys {
   displayNameCollisionWarning: string;
   apiKey: string;
   enterApiKey: string;
+  enterApiKeyOptional: string;
   maxOutputTokens: string;
   maxOutputTokensHelp: string;
   maxOutputTokensPlaceholder: string;

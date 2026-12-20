@@ -337,6 +337,7 @@ export const fr: TranslationKeys = {
     "Un modèle intégré s’appelle aussi « {name} ». Le sélecteur de modèle affichera deux modèles portant ce nom.",
   apiKey: "Clé API",
   enterApiKey: "Saisir la clé API",
+  enterApiKeyOptional: "Clé API (facultatif)",
   maxOutputTokens: "Nombre maximal de tokens de sortie",
   maxOutputTokensHelp:
     "Laissez vide pour utiliser la limite de sortie publiée du modèle. Réduisez-la pour limiter la longueur ou le coût de la réponse. Les tokens de raisonnement sont comptabilisés dans cette limite.",

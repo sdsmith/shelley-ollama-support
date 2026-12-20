@@ -1,5 +1,5 @@
-// Unit tests for the Ollama Cloud connect-form constants: the third endpoint
-// preset and the host test behind the required-key gating.
+// Unit tests for the connect-form constants: the Ollama Cloud endpoint preset
+// and the host test behind its required-key gating, and the llama.cpp preset.
 // Run with: tsx src/vue/components/customModelConstants.test.ts
 import { connectionEndpointPresetsFor, isOllamaCloudEndpoint } from "./customModelConstants";
 
@@ -32,6 +32,15 @@ check(
   "cloud preset named Ollama Cloud last",
   ollamaPresets[2].name === "Ollama Cloud",
   ollamaPresets[2],
+);
+
+const llamaCppPresets = connectionEndpointPresetsFor("llama.cpp");
+check(
+  "one llama.cpp preset",
+  llamaCppPresets.length === 1 &&
+    llamaCppPresets[0].name === "Local llama.cpp" &&
+    llamaCppPresets[0].url === "http://localhost:8080/v1",
+  llamaCppPresets,
 );
 
 for (const [endpoint, want] of [

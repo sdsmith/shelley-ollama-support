@@ -31,6 +31,13 @@ func ProviderModelEligible(endpoint, upstreamID string) bool {
 	return false
 }
 
+// reportsOwnMetadata lists the provider types whose upstream reports its own
+// model metadata, so capabilities come from the connection snapshot, never
+// from models.dev.
+func reportsOwnMetadata(providerType string) bool {
+	return providerType == "ollama" || providerType == "llama.cpp"
+}
+
 func ProviderRouteID(providerID, upstreamID string) string {
 	return "provider:" + base64.RawURLEncoding.EncodeToString([]byte(providerID)) + ":" + base64.RawURLEncoding.EncodeToString([]byte(upstreamID))
 }
@@ -204,6 +211,27 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 			supportsTools = &tools
 			contextLength = snapshot.ContextLength
 		}
+	case "llama.cpp":
+		// Same local-server handling as ollama: capabilities come from the
+		// snapshot, never from models.dev.
+		apiType = APITypeLlamaCpp
+		model.ImageSupport = "no"
+		model.ReasoningSupport = "no"
+		model.MaxTokens = ollamaOutputCap
+		if snapshot != nil {
+			if snapshot.Vision {
+				model.ImageSupport = "yes"
+			}
+			if snapshot.Thinking {
+				model.ReasoningSupport = "yes"
+			}
+			if snapshot.ContextLength > 0 && snapshot.ContextLength < model.MaxTokens {
+				model.MaxTokens = snapshot.ContextLength
+			}
+			tools := snapshot.Tools
+			supportsTools = &tools
+			contextLength = snapshot.ContextLength
+		}
 	case "openai-responses":
 		apiType = APITypeOpenAIResponses
 	case "gemini", "gemini-interactions":
@@ -226,9 +254,9 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 	isGemini := apiType == APITypeGemini || apiType == APITypeGeminiInteractions
 	service := wrapReasoningService(NewService(cfg), &model).(*reasoningService)
 	service.disableWebSearch = !isGemini
-	// Advertise levels without imposing a custom-model override map. Ollama
-	// advertises the exact level set from its adapter.
-	if !isGemini && row.ProviderType != "ollama" {
+	// Advertise levels without imposing a custom-model override map. Local
+	// server types advertise the exact level set from their adapter.
+	if !isGemini && !reportsOwnMetadata(row.ProviderType) {
 		service.levels = known.Reasoning.Levels
 	}
 
@@ -244,6 +272,8 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 		provider = ProviderGemini
 	case row.ProviderType == "ollama":
 		provider = ProviderOllama
+	case row.ProviderType == "llama.cpp":
+		provider = ProviderLlamaCpp
 	}
 	return serviceEntry{
 		service: service, provider: provider, modelID: model.ModelID, sourceID: row.ProviderID,

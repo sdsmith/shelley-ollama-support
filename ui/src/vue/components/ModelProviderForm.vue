@@ -73,7 +73,7 @@
           id="model-provider-api-key"
           v-model="apiKey"
           data-testid="provider-api-key"
-          :placeholder="provider?.has_api_key ? t('providerApiKeyKeepExisting') : t('enterApiKey')"
+          :placeholder="keyPlaceholder"
           type="password"
           fluid
           :dt="inputFieldDt"
@@ -185,6 +185,7 @@ const providerTypes: { value: ModelProviderType; label: string }[] = [
   { value: "gemini", label: "Google Gemini" },
   { value: "gemini-interactions", label: "Google Gemini (Interactions API)" },
   { value: "ollama", label: "Ollama" },
+  { value: "llama.cpp", label: "llama.cpp" },
 ];
 
 const providerType = ref<ModelProviderType>("anthropic");
@@ -196,11 +197,17 @@ const saving = ref(false);
 defineExpose({ saving });
 const checking = ref(false);
 const checkResult = ref<{ success: boolean; message: string } | null>(null);
-// A blank key is rejected for Ollama Cloud (host ollama.com); local endpoints
-// keep the key optional, and editing a connection keeps its saved key.
+// Key-optional types keep the key optional (llama.cpp always; ollama except
+// Ollama Cloud, whose host is ollama.com); other types require one, and
+// editing a connection keeps its saved key.
 const keyMissing = computed(() => {
+  if (providerType.value === "llama.cpp") return false;
   if (providerType.value !== "ollama") return !props.provider && !apiKey.value.trim();
   return isOllamaCloudEndpoint(endpoint.value) && !apiKey.value.trim();
+});
+const keyPlaceholder = computed(() => {
+  if (props.provider?.has_api_key) return t("providerApiKeyKeepExisting");
+  return keyMissing.value ? t("enterApiKey") : t("enterApiKeyOptional");
 });
 const canCheck = computed(() => !!endpoint.value.trim() && !keyMissing.value);
 const discoveryInput = computed(() => JSON.stringify([

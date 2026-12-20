@@ -89,7 +89,7 @@ func (m *Manager) Check(ctx context.Context, id string, input Input) ([]db.Provi
 	if err != nil {
 		return nil, err
 	}
-	if p.APIKey == "" && p.ProviderType != "ollama" {
+	if p.APIKey == "" && !keyOptionalProvider(p.ProviderType) {
 		return nil, fmt.Errorf("%w: api_key is required", ErrInvalid)
 	}
 	found, err := m.discover(ctx, p)
@@ -109,7 +109,7 @@ func (m *Manager) Create(ctx context.Context, input Input) (Connection, error) {
 	if err != nil {
 		return Connection{}, err
 	}
-	if p.APIKey == "" && p.ProviderType != "ollama" {
+	if p.APIKey == "" && !keyOptionalProvider(p.ProviderType) {
 		return Connection{}, fmt.Errorf("%w: api_key is required", ErrInvalid)
 	}
 	var id [16]byte
@@ -235,6 +235,9 @@ func (m *Manager) prepare(ctx context.Context, p *db.ModelProvider) error {
 		if p.ProviderType == "ollama" {
 			p.DisplayName = "Ollama (" + p.DisplayName + ")"
 		}
+		if p.ProviderType == "llama.cpp" {
+			p.DisplayName = "llama.cpp (" + p.DisplayName + ")"
+		}
 		for n, base := 2, p.DisplayName; names[p.DisplayName]; n++ {
 			p.DisplayName = fmt.Sprintf("%s (%d)", base, n)
 		}
@@ -246,9 +249,32 @@ func isGeminiProvider(providerType string) bool {
 	return providerType == "gemini" || providerType == "gemini-interactions"
 }
 
+// keyOptionalProvider reports whether a provider type accepts a blank API
+// key. Local-server types keep the key optional; cloud types require it.
+func keyOptionalProvider(providerType string) bool {
+	return providerType == "ollama" || providerType == "llama.cpp"
+}
+
+// reportsOwnMetadata lists the provider types whose upstream reports its own
+// model metadata (the /models list, later enriched by native endpoints),
+// so every listed model is admitted without a catalog match.
+func reportsOwnMetadata(providerType string) bool {
+	return providerType == "ollama" || providerType == "llama.cpp"
+}
+
+// admitsModel reports whether a discovered model may become a route: types
+// reporting their own metadata admit every listed model; catalog-backed
+// types must resolve in the catalog.
+func admitsModel(providerType, endpoint, upstreamID string) bool {
+	if reportsOwnMetadata(providerType) {
+		return true
+	}
+	return models.ProviderModelEligible(endpoint, upstreamID)
+}
+
 func candidate(input Input, old *db.ModelProvider) (db.ModelProvider, error) {
 	switch input.ProviderType {
-	case "anthropic", "openai", "openai-responses", "ollama":
+	case "anthropic", "openai", "openai-responses", "ollama", "llama.cpp":
 	default:
 		if !isGeminiProvider(input.ProviderType) {
 			return db.ModelProvider{}, fmt.Errorf("%w: unsupported provider_type", ErrInvalid)
@@ -258,15 +284,15 @@ func candidate(input Input, old *db.ModelProvider) (db.ModelProvider, error) {
 	if err != nil {
 		return db.ModelProvider{}, err
 	}
-	if input.ProviderType == "ollama" {
+	if input.ProviderType == "ollama" || input.ProviderType == "llama.cpp" {
 		u, _ := url.Parse(endpoint)
 		if !strings.HasSuffix(u.Path, "/v1") {
-			return db.ModelProvider{}, fmt.Errorf("%w: Ollama endpoint must end in /v1; add /v1 to the base (for example %s/v1)", ErrInvalid, endpoint)
+			return db.ModelProvider{}, fmt.Errorf("%w: %s endpoint must end in /v1; add /v1 to the base (for example %s/v1)", ErrInvalid, input.ProviderType, endpoint)
 		}
 	}
 	key := strings.TrimSpace(input.APIKey)
 	if key == "" && old != nil {
-		if input.ProviderType != "ollama" && endpointOrigin(old.Endpoint) != endpointOrigin(endpoint) {
+		if !keyOptionalProvider(input.ProviderType) && endpointOrigin(old.Endpoint) != endpointOrigin(endpoint) {
 			return db.ModelProvider{}, fmt.Errorf("%w: api_key is required when the endpoint origin changes", ErrInvalid)
 		}
 		key = old.APIKey

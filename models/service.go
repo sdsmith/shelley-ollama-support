@@ -7,6 +7,7 @@ import (
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/ant"
 	"shelley.exe.dev/llm/gem"
+	"shelley.exe.dev/llm/llamacpp"
 	"shelley.exe.dev/llm/oai"
 	"shelley.exe.dev/llm/ollama"
 )
@@ -59,6 +60,9 @@ func APIEndpoint(apiType APIType, baseURL string) string {
 	case APITypeOllama:
 		// A stored Ollama base already ends in /v1.
 		return baseURL
+	case APITypeLlamaCpp:
+		// A stored llama.cpp base already ends in /v1.
+		return baseURL
 	}
 	return baseURL
 }
@@ -108,6 +112,12 @@ func NewService(cfg ServiceConfig) llm.Service {
 			Model: cfg.Model, SupportsImages: cfg.SupportsImages,
 			Thinking: !cfg.DisableReasoning, MaxTokens: cfg.MaxTokens,
 		})
+	case APITypeLlamaCpp:
+		return llamacpp.New(llamacpp.Config{
+			URL: cfg.URL, APIKey: cfg.APIKey, HTTPC: cfg.HTTPC,
+			Model: cfg.Model, SupportsImages: cfg.SupportsImages,
+			Thinking: !cfg.DisableReasoning, MaxTokens: cfg.MaxTokens,
+		})
 	}
 	return nil
 }
@@ -122,6 +132,9 @@ var customAPITypes = map[string]APIType{
 	// Ollama provider routes use their own adapter; the single-model API still
 	// rejects ollama (see server/custom_models.go).
 	"ollama": APITypeOllama,
+	// llama.cpp provider routes use their own adapter; the single-model API
+	// still rejects it (see server/custom_models.go).
+	"llama.cpp": APITypeLlamaCpp,
 }
 
 // customServiceConfig is the ServiceConfig for a custom model row. Custom

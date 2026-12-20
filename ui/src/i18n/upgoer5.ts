@@ -329,6 +329,7 @@ export const upgoer5: TranslationKeys = {
     "A model that came with the app is also named “{name}”. When you pick one, you will see two with this name.",
   apiKey: "Key",
   enterApiKey: "Put in your key",
+  enterApiKeyOptional: "API key (optional)",
   maxOutputTokens: "How many answer pieces can be made",
   maxOutputTokensHelp:
     "Leave this empty to use the model's known top number. Make it smaller to keep answers shorter or cheaper. Thinking pieces count too.",

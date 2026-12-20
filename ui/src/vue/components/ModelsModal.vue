@@ -514,7 +514,7 @@ const tableRows = computed<TableRow[]>(() => {
       groupEndpoint: "",
       name: m.display_name,
       modelId: m.model_name,
-      apiShape: PROVIDER_LABELS[m.provider_type],
+      apiShape: CONNECTION_PROVIDER_LABELS[m.provider_type],
       endpoint: m.endpoint,
       supportsImages: customModelSupportsImages(m),
       imageTitle: customModelImageTitle(m),

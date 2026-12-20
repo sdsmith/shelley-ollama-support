@@ -215,11 +215,12 @@ func (m *Manager) findWorkhorseModelIDMatching(conversationModelID string, eligi
 	if info == nil || info.Provider == ProviderBuiltIn {
 		return "", false
 	}
-	// Local Ollama conversations keep background work on the conversation
-	// model: never another model and never leaving the server. Ollama Cloud
-	// conversations (base-URL host ollama.com) follow the standard
-	// selection below, like any custom provider route.
-	if info.Provider == ProviderOllama && !isOllamaCloudBaseURL(info.BaseURL) {
+	// Local server conversations keep background work on the conversation
+	// model: never another model and never leaving the server. This covers
+	// local ollama and llama.cpp. Ollama Cloud conversations (base-URL host
+	// ollama.com) follow the standard selection below, like any custom
+	// provider route.
+	if info.Provider == ProviderLlamaCpp || (info.Provider == ProviderOllama && !isOllamaCloudBaseURL(info.BaseURL)) {
 		if eligible != nil && !eligible(conversationModelID) {
 			return "", false
 		}
@@ -263,7 +264,7 @@ func (m *Manager) findWorkhorseModelIDMatching(conversationModelID string, eligi
 		}
 	}
 	if bestID := m.bestWorkhorse(available, func(modelID string, candidate *ModelInfo) bool {
-		if candidate.Provider == ProviderBuiltIn || candidate.Provider == ProviderOllama {
+		if candidate.Provider == ProviderBuiltIn || candidate.Provider == ProviderOllama || candidate.Provider == ProviderLlamaCpp {
 			return false
 		}
 		_, cheap := classifyWorkhorseModel(workhorseMatchName(modelID, candidate))
