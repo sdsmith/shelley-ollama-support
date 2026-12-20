@@ -212,8 +212,9 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 			contextLength = snapshot.ContextLength
 		}
 	case "llama.cpp":
-		// Same local-server handling as ollama: capabilities come from the
-		// snapshot, never from models.dev.
+		// Same local-server handling as ollama, minus the catalog-exact
+		// output-limit lift above (llama.cpp never resolves against the
+		// catalog), so only the protocol differs.
 		apiType = APITypeLlamaCpp
 		model.ImageSupport = "no"
 		model.ReasoningSupport = "no"

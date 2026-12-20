@@ -924,7 +924,7 @@ type ModelInfo struct {
 	// is a real "no tools" answer that the model list must keep.
 	SupportsTools *bool
 	// ContextLength is discovery's context window, used instead of models.dev
-	// for routes that report their own metadata (Ollama). 0 means unknown.
+	// for routes that report their own metadata (Ollama, llama.cpp). 0 means unknown.
 	ContextLength int64
 }
 

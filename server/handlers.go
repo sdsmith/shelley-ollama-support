@@ -2842,8 +2842,8 @@ type ModelInfo struct {
 	APIModelName string `json:"api_model_name,omitempty"`
 	Ready        bool   `json:"ready"`
 	// MaxContextTokens is the context window: discovery's value for routes
-	// that report their own metadata (Ollama), otherwise models.dev (clamped
-	// to the pricing tier, see modelsdev.LookupContextLimit). 0 when unknown.
+	// that report their own metadata (Ollama, llama.cpp), otherwise models.dev
+	// (clamped to the pricing tier, see modelsdev.LookupContextLimit). 0 when unknown.
 	MaxContextTokens int  `json:"max_context_tokens,omitempty"`
 	IsDefault        bool `json:"is_default,omitempty"`
 	// Tier is 1 for prominent models and 2 for models overshadowed by a

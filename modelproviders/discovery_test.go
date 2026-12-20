@@ -138,3 +138,25 @@ func TestDiscoveryDoesNotFollowRedirectOrExposeResponse(t *testing.T) {
 		t.Fatalf("bounded page: %v", err)
 	}
 }
+
+func TestFetchModelPageAcceptsBothResponseShapes(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"envelope", `{"data":[{"id":"gpt-6.1-sol"}]}`},
+		{"bare array", `[{"id":"gpt-6.1-sol"}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, tc.body)
+			}))
+			defer upstream.Close()
+			items, _, _, err := fetchModelPage(t.Context(), upstream.Client(), "openai", upstream.URL, "secret", new(int64(4<<20)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []db.ProviderModel{{ID: "gpt-6.1-sol", Name: "gpt-6.1-sol"}}
+			if !reflect.DeepEqual(items, want) {
+				t.Fatalf("items = %+v", items)
+			}
+		})
+	}
+}

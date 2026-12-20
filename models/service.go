@@ -57,11 +57,8 @@ func APIEndpoint(apiType APIType, baseURL string) string {
 		return baseURL + "/v1"
 	case APITypeGemini, APITypeGeminiInteractions:
 		return baseURL + "/v1beta"
-	case APITypeOllama:
-		// A stored Ollama base already ends in /v1.
-		return baseURL
-	case APITypeLlamaCpp:
-		// A stored llama.cpp base already ends in /v1.
+	case APITypeOllama, APITypeLlamaCpp:
+		// A stored local-server base already ends in /v1.
 		return baseURL
 	}
 	return baseURL

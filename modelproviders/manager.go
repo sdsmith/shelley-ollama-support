@@ -255,23 +255,6 @@ func keyOptionalProvider(providerType string) bool {
 	return providerType == "ollama" || providerType == "llama.cpp"
 }
 
-// reportsOwnMetadata lists the provider types whose upstream reports its own
-// model metadata (the /models list, later enriched by native endpoints),
-// so every listed model is admitted without a catalog match.
-func reportsOwnMetadata(providerType string) bool {
-	return providerType == "ollama" || providerType == "llama.cpp"
-}
-
-// admitsModel reports whether a discovered model may become a route: types
-// reporting their own metadata admit every listed model; catalog-backed
-// types must resolve in the catalog.
-func admitsModel(providerType, endpoint, upstreamID string) bool {
-	if reportsOwnMetadata(providerType) {
-		return true
-	}
-	return models.ProviderModelEligible(endpoint, upstreamID)
-}
-
 func candidate(input Input, old *db.ModelProvider) (db.ModelProvider, error) {
 	switch input.ProviderType {
 	case "anthropic", "openai", "openai-responses", "ollama", "llama.cpp":

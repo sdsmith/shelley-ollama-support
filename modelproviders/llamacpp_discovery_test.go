@@ -44,6 +44,7 @@ func TestLlamaCppDiscoveryDegradesWhenPropsHasNoContext(t *testing.T) {
 		status int
 		body   string
 	}{
+		{"props response omits n_ctx", http.StatusOK, `{}`},
 		{"no n_ctx", http.StatusOK, `{"model_path":"/models/x.gguf"}`},
 		{"non-integer n_ctx", http.StatusOK, `{"n_ctx":"soon"}`},
 		{"http error", http.StatusBadGateway, "private upstream detail"},

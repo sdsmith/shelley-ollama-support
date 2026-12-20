@@ -57,9 +57,6 @@ func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.Provid
 	if p.ProviderType == "ollama" {
 		return discoverOllama(ctx, &client, p, &bodyLeft)
 	}
-	if p.ProviderType == "llama.cpp" {
-		return discoverLlamaCpp(ctx, &client, p, &bodyLeft)
-	}
 	result := []db.ProviderModel{}
 	seenIDs := make(map[string]bool)
 	seenCursors := make(map[string]bool)
@@ -85,13 +82,12 @@ func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.Provid
 			if len(seenIDs) > discoveryModelLimit {
 				return nil, discoveryFailure("model limit exceeded")
 			}
-			if !admitsModel(p.ProviderType, p.Endpoint, item.ID) {
-				continue
+			if admitGenericModel(p, item.ID) {
+				result = append(result, item)
 			}
-			result = append(result, item)
 		}
 		if !hasMore {
-			return result, nil
+			break
 		}
 		if lastID == "" || seenCursors[lastID] {
 			return nil, discoveryFailure("invalid pagination cursor")
@@ -99,7 +95,15 @@ func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.Provid
 		seenCursors[lastID] = true
 		cursor = lastID
 	}
-	return nil, discoveryFailure("page limit exceeded")
+	if p.ProviderType == "llama.cpp" && len(result) > 0 {
+		// llama-server exposes one model and one server-wide context
+		// length: one /props probe covers every listed model.
+		nctx := probeLlamaCppContext(ctx, &client, p, &bodyLeft)
+		for i := range result {
+			result[i].ContextLength = nctx
+		}
+	}
+	return result, nil
 }
 
 func fetchModelPage(ctx context.Context, client *http.Client, providerType, target, key string, bodyLeft *int64) ([]db.ProviderModel, bool, string, error) {
@@ -127,17 +131,19 @@ func fetchModelPage(ctx context.Context, client *http.Client, providerType, targ
 		hasMore bool
 		lastID  string
 	)
-	var envelope struct {
-		Data    json.RawMessage `json:"data"`
-		HasMore bool            `json:"has_more"`
-		LastID  string          `json:"last_id"`
-	}
-	if json.Unmarshal(body, &envelope) != nil {
-		return nil, false, "", discoveryFailure("malformed provider response")
-	}
-	if len(bytes.TrimSpace(envelope.Data)) == 0 {
-		data = bytes.TrimSpace(body)
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		// Bare-array shape: some OpenAI-compatible servers answer /models
+		// with a plain array instead of the {"data": [...]} envelope.
+		data = trimmed
 	} else {
+		var envelope struct {
+			Data    json.RawMessage `json:"data"`
+			HasMore bool            `json:"has_more"`
+			LastID  string          `json:"last_id"`
+		}
+		if json.Unmarshal(body, &envelope) != nil {
+			return nil, false, "", discoveryFailure("malformed provider response")
+		}
 		data, hasMore, lastID = bytes.TrimSpace(envelope.Data), envelope.HasMore, envelope.LastID
 	}
 	if len(data) == 0 || data[0] != '[' {
@@ -463,36 +469,35 @@ func fetchDiscoveryHeader(ctx context.Context, client *http.Client, target strin
 	return body, nil
 }
 
-// discoverLlamaCpp lists models through the generic OpenAI /models fetch and
-// enriches every listed model with the context length from llama.cpp's native
-// /props (the stored endpoint is the OpenAI-compatible base, so the native
-// root is that base without /v1). A server that does not report a context
-// length leaves it unknown.
-func discoverLlamaCpp(ctx context.Context, client *http.Client, p db.ModelProvider, bodyLeft *int64) ([]db.ProviderModel, error) {
-	base, _ := url.Parse(p.Endpoint)
-	target := *base
-	target.Path = strings.TrimRight(base.Path, "/") + "/models"
-	target.RawPath = ""
-	items, _, _, err := fetchModelPage(ctx, client, p.ProviderType, target.String(), p.APIKey, bodyLeft)
-	if err != nil {
-		return nil, err
+// admitGenericModel reports whether a model from the generic /models fetch may
+// become a route. llama.cpp admits every listed model — its upstream reports
+// its own metadata — while catalog-backed types must resolve in the catalog.
+func admitGenericModel(p db.ModelProvider, upstreamID string) bool {
+	if p.ProviderType == "llama.cpp" {
+		return true
 	}
-	for i := range items {
-		items[i].ContextLength = probeLlamaCppContext(ctx, client, p, bodyLeft)
-	}
-	return items, nil
+	return models.ProviderModelEligible(p.Endpoint, upstreamID)
+}
+
+// nativeRoot is the native root (no /v1) of a saved OpenAI-compatible base.
+// Stored local-server bases canonically end in /v1, so this only strips that
+// final path segment.
+func nativeRoot(endpoint string) string {
+	u, _ := url.Parse(endpoint)
+	u.Path = strings.TrimSuffix(u.Path, "/v1")
+	u.RawPath = ""
+	return u.String()
 }
 
 // probeLlamaCppContext GETs <native-root>/props and returns its n_ctx value.
 // Any failure, and any missing or non-integer n_ctx, degrades gracefully to
 // unknown (0).
 func probeLlamaCppContext(ctx context.Context, client *http.Client, p db.ModelProvider, bodyLeft *int64) int64 {
-	root := strings.TrimSuffix(strings.TrimRight(p.Endpoint, "/"), "/v1")
 	var header http.Header
 	if p.APIKey != "" {
 		header = http.Header{"Authorization": []string{"Bearer " + p.APIKey}}
 	}
-	body, err := fetchDiscoveryHeader(ctx, client, root+"/props", header, bodyLeft)
+	body, err := fetchDiscoveryHeader(ctx, client, nativeRoot(p.Endpoint)+"/props", header, bodyLeft)
 	if err != nil {
 		return 0
 	}
