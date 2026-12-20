@@ -11,21 +11,28 @@ import (
 	"shelley.exe.dev/models"
 )
 
-// llamaCppUpstream serves modelsJSON at /v1/models; discovery must never ask
-// for anything else.
-func llamaCppUpstream(t *testing.T, modelsJSON string) *httptest.Server {
+// llamaCppUpstream serves modelsJSON at /v1/models and propsJSON at /props;
+// an empty propsJSON means discovery must not ask for it.
+func llamaCppUpstream(t *testing.T, modelsJSON, propsJSON string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/models" {
+		switch r.URL.Path {
+		case "/v1/models":
+			fmt.Fprint(w, modelsJSON)
+		case "/props":
+			if propsJSON == "" {
+				t.Errorf("unexpected /props request")
+				return
+			}
+			fmt.Fprint(w, propsJSON)
+		default:
 			t.Errorf("discovery path = %q", r.URL.Path)
-			return
 		}
-		fmt.Fprint(w, modelsJSON)
 	}))
 }
 
 func TestLlamaCppProviderLifecycle(t *testing.T) {
-	upstream := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}],"object":"list"}`)
+	upstream := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}],"object":"list"}`, `{"n_ctx":4096}`)
 	defer upstream.Close()
 	manager, database := testManager(t, upstream.Client())
 
@@ -106,9 +113,9 @@ func TestLlamaCppProviderStoresAndSendsProvidedKey(t *testing.T) {
 }
 
 func TestLlamaCppProviderOriginChangeAllowedWithBlankKey(t *testing.T) {
-	first := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}]}`)
+	first := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}]}`, `{"n_ctx":4096}`)
 	defer first.Close()
-	second := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}]}`)
+	second := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}]}`, `{"n_ctx":4096}`)
 	defer second.Close()
 	manager, database := testManager(t, first.Client())
 	created, err := manager.Create(t.Context(), Input{
