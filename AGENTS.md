@@ -45,3 +45,7 @@
     concrete value is genuinely unknowable; even then, spell it out if you can (e.g. `Default
     (on)` for a boolean toggle).
 17. All SQL queries use sqlc.
+18. When an endpoint is blocked from the sandbox (e.g. a 403 "Approval required"
+    from the network policy) and you need it for the task, stop and ask the user
+    for approval. Do not try to work around the block yourself; you cannot grant
+    the approval from inside the sandbox.
