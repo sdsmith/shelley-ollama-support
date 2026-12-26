@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,11 +97,19 @@ func (m *Manager) discover(ctx context.Context, p db.ModelProvider) ([]db.Provid
 		cursor = lastID
 	}
 	if p.ProviderType == "llama.cpp" && len(result) > 0 {
-		// llama-server exposes one model and one server-wide context
-		// length: one /props probe covers every listed model.
-		nctx := probeLlamaCppContext(ctx, &client, p, &bodyLeft)
+		// llama-server reports one server-wide metadata document: one /props
+		// probe covers every listed model, and it is the single source of
+		// capabilities and context length.
+		caps, err := probeLlamaCppProps(ctx, &client, p, &bodyLeft)
+		if err != nil {
+			return nil, err
+		}
 		for i := range result {
-			result[i].ContextLength = nctx
+			result[i].Tools = caps.Tools
+			result[i].Thinking = caps.Thinking
+			result[i].Vision = caps.Vision
+			result[i].ContextLength = caps.ContextLength
+			result[i].ReasoningLevels = caps.ReasoningLevels
 		}
 	}
 	return result, nil
@@ -489,23 +498,93 @@ func nativeRoot(endpoint string) string {
 	return u.String()
 }
 
-// probeLlamaCppContext GETs <native-root>/props and returns its n_ctx value.
-// Any failure, and any missing or non-integer n_ctx, degrades gracefully to
-// unknown (0).
-func probeLlamaCppContext(ctx context.Context, client *http.Client, p db.ModelProvider, bodyLeft *int64) int64 {
+// llamaCppCaps is the honest metadata a llama.cpp /props document reports.
+// Capability fields are plain booleans: discovery hard-fails when /props
+// cannot be read, so a successful read always observes them.
+type llamaCppCaps struct {
+	Tools           bool
+	Thinking        bool
+	Vision          bool
+	ContextLength   int64
+	ReasoningLevels []string
+}
+
+// parseLlamaCppProps is the pure reading of a /props response body, against
+// the captured live wire shape:
+//
+//   - context length comes from default_generation_settings.n_ctx only — the
+//     nested location the live wire actually uses. A top-level n_ctx is an
+//     unverified guess and is not read. A readable /props without n_ctx
+//     degrades to 0 (unknown).
+//   - chat_template_caps maps supports_tools → Tools, supports_reasoning_effort
+//     → Thinking (levels or not), reasoning_effort_levels → ReasoningLevels
+//     (parsed through the thinking-level parser, unknown names dropped);
+//     reasoning_effort_rejected is ignored (redundant given the explicit list).
+//   - modalities.vision → Vision.
+//
+// It fails on malformed JSON or a missing chat_template_caps: the llama.cpp
+// provider type is defined by a server that reports its own metadata.
+func parseLlamaCppProps(body []byte) (llamaCppCaps, error) {
+	var props struct {
+		DefaultGenerationSettings struct {
+			NCTX json.RawMessage `json:"n_ctx"`
+		} `json:"default_generation_settings"`
+		ChatTemplateCaps *struct {
+			SupportsTools           bool     `json:"supports_tools"`
+			SupportsReasoningEffort bool     `json:"supports_reasoning_effort"`
+			ReasoningEffortLevels   []string `json:"reasoning_effort_levels"`
+		} `json:"chat_template_caps"`
+		Modalities struct {
+			Vision bool `json:"vision"`
+		} `json:"modalities"`
+	}
+	if json.Unmarshal(body, &props) != nil {
+		return llamaCppCaps{}, fmt.Errorf("malformed /props response")
+	}
+	caps := props.ChatTemplateCaps
+	if caps == nil {
+		return llamaCppCaps{}, fmt.Errorf("/props response has no chat_template_caps")
+	}
+	out := llamaCppCaps{
+		Tools:    caps.SupportsTools,
+		Thinking: caps.SupportsReasoningEffort,
+		Vision:   props.Modalities.Vision,
+	}
+	if n, err := strconv.ParseInt(string(bytes.TrimSpace(props.DefaultGenerationSettings.NCTX)), 10, 64); err == nil {
+		out.ContextLength = n
+	}
+	for _, name := range caps.ReasoningEffortLevels {
+		level := llm.ParseThinkingLevel(name)
+		if level == llm.ThinkingLevelDefault || level.Name() != name {
+			continue
+		}
+		if !slices.Contains(out.ReasoningLevels, name) {
+			out.ReasoningLevels = append(out.ReasoningLevels, name)
+		}
+	}
+	return out, nil
+}
+
+// probeLlamaCppProps GETs <native-root>/props and reads the server's own
+// metadata. Unreachable, non-2xx, malformed, and caps-less /props all fail
+// discovery with an error naming the endpoint and telling the user to upgrade
+// llama.cpp server — the same posture as ollama's missing-capabilities error.
+func probeLlamaCppProps(ctx context.Context, client *http.Client, p db.ModelProvider, bodyLeft *int64) (llamaCppCaps, error) {
 	var header http.Header
 	if p.APIKey != "" {
 		header = http.Header{"Authorization": []string{"Bearer " + p.APIKey}}
 	}
-	body, err := fetchDiscoveryHeader(ctx, client, nativeRoot(p.Endpoint)+"/props", header, bodyLeft)
+	target := nativeRoot(p.Endpoint) + "/props"
+	fail := func(cause string) error {
+		return discoveryFailure(fmt.Sprintf("llama.cpp at %s did not report capabilities at %s (%s); upgrade llama.cpp server", p.Endpoint, target, cause))
+	}
+	body, err := fetchDiscoveryHeader(ctx, client, target, header, bodyLeft)
 	if err != nil {
-		return 0
+		return llamaCppCaps{}, fail(err.Error())
 	}
-	var props struct {
-		NCTX int64 `json:"n_ctx"`
+	caps, err := parseLlamaCppProps(body)
+	if err != nil {
+		return llamaCppCaps{}, fail(err.Error())
 	}
-	if json.Unmarshal(body, &props) != nil {
-		return 0
-	}
-	return props.NCTX
+	return caps, nil
 }

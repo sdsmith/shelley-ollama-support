@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +46,7 @@ func TestModelProviderCheckReturnsOllamaCapabilities(t *testing.T) {
 		t.Fatalf("body = %s, error = %v", rec.Body.String(), err)
 	}
 	want := db.ProviderModel{ID: "gpt-oss:20b", Name: "gpt-oss:20b", Tools: true, Thinking: true, Vision: true, ContextLength: 131072}
-	if found[0] != want {
+	if !reflect.DeepEqual(found[0], want) {
 		t.Fatalf("model = %+v, want %+v", found[0], want)
 	}
 }

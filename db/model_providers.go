@@ -16,10 +16,11 @@ type ProviderModel struct {
 	Name string `json:"name,omitempty"`
 	// Discovery metadata. Omitted for providers that do not report it, so
 	// existing snapshots decode with the zero values.
-	Tools         bool  `json:"tools,omitempty"`
-	Thinking      bool  `json:"thinking,omitempty"`
-	Vision        bool  `json:"vision,omitempty"`
-	ContextLength int64 `json:"context_length,omitempty"`
+	Tools           bool     `json:"tools,omitempty"`
+	Thinking        bool     `json:"thinking,omitempty"`
+	Vision          bool     `json:"vision,omitempty"`
+	ReasoningLevels []string `json:"reasoning_levels,omitempty"`
+	ContextLength   int64    `json:"context_length,omitempty"`
 }
 
 type ModelProvider struct {

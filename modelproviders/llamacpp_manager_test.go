@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func llamaCppUpstream(t *testing.T, modelsJSON, propsJSON string) *httptest.Serv
 }
 
 func TestLlamaCppProviderLifecycle(t *testing.T) {
-	upstream := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}],"object":"list"}`, `{"n_ctx":4096}`)
+	upstream := llamaCppUpstream(t, llamaCppModelsJSON, llamaCppPropsJSON)
 	defer upstream.Close()
 	manager, database := testManager(t, upstream.Client())
 
@@ -44,7 +45,7 @@ func TestLlamaCppProviderLifecycle(t *testing.T) {
 
 	input := Input{ProviderType: "llama.cpp", Endpoint: upstream.URL + "/v1/"}
 	found, err := manager.Check(t.Context(), "", input)
-	if err != nil || len(found) != 1 || found[0].ID != "qwen2.gguf" {
+	if err != nil || len(found) != 1 || found[0].ID != llamaCppModelID {
 		t.Fatalf("check: %+v, %v", found, err)
 	}
 	rows, _ := database.GetModelProviders(t.Context())
@@ -60,10 +61,14 @@ func TestLlamaCppProviderLifecycle(t *testing.T) {
 		t.Fatalf("display name = %q, want %q", created.DisplayName, want)
 	}
 	saved, err := database.GetModelProvider(t.Context(), created.ProviderID)
-	if err != nil || len(saved.Models) != 1 || saved.Models[0].ID != "qwen2.gguf" {
+	if err != nil || len(saved.Models) != 1 || saved.Models[0].ID != llamaCppModelID {
 		t.Fatalf("snapshot: %+v, %v", saved, err)
 	}
-	routeID := models.ProviderRouteID(created.ProviderID, "qwen2.gguf")
+	if m := saved.Models[0]; !m.Tools || !m.Thinking || m.ContextLength != 1048576 ||
+		!reflect.DeepEqual(m.ReasoningLevels, []string{"low", "high", "xhigh"}) {
+		t.Fatalf("snapshot metadata is not what the server reports: %+v", m)
+	}
+	routeID := models.ProviderRouteID(created.ProviderID, llamaCppModelID)
 	if info := manager.registry.GetModelInfo(routeID); info == nil {
 		t.Fatalf("catalog is missing %s", routeID)
 	}
@@ -82,8 +87,18 @@ func TestLlamaCppProviderLifecycle(t *testing.T) {
 	if err != nil || updated.DisplayName != "Local" || updated.HasAPIKey {
 		t.Fatalf("label update: %+v, %v", updated, err)
 	}
+	// An existing connection picks up honest metadata on the next refresh,
+	// with no re-add.
 	if _, err := manager.Refresh(t.Context(), created.ProviderID); err != nil {
 		t.Fatalf("refresh: %v", err)
+	}
+	refreshed, err := database.GetModelProvider(t.Context(), created.ProviderID)
+	if err != nil || len(refreshed.Models) != 1 {
+		t.Fatalf("refreshed snapshot: %+v, %v", refreshed, err)
+	}
+	if m := refreshed.Models[0]; !m.Tools || !m.Thinking || m.ContextLength != 1048576 ||
+		!reflect.DeepEqual(m.ReasoningLevels, []string{"low", "high", "xhigh"}) {
+		t.Fatalf("refresh did not store honest metadata: %+v", m)
 	}
 }
 
@@ -91,7 +106,11 @@ func TestLlamaCppProviderStoresAndSendsProvidedKey(t *testing.T) {
 	seen := ""
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Get("Authorization")
-		fmt.Fprint(w, `{"data":[{"id":"qwen2.gguf"}]}`)
+		if r.URL.Path == "/props" {
+			fmt.Fprint(w, llamaCppPropsJSON)
+			return
+		}
+		fmt.Fprint(w, llamaCppModelsJSON)
 	}))
 	defer upstream.Close()
 	manager, database := testManager(t, upstream.Client())
@@ -113,9 +132,9 @@ func TestLlamaCppProviderStoresAndSendsProvidedKey(t *testing.T) {
 }
 
 func TestLlamaCppProviderOriginChangeAllowedWithBlankKey(t *testing.T) {
-	first := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}]}`, `{"n_ctx":4096}`)
+	first := llamaCppUpstream(t, llamaCppModelsJSON, llamaCppPropsJSON)
 	defer first.Close()
-	second := llamaCppUpstream(t, `{"data":[{"id":"qwen2.gguf"}]}`, `{"n_ctx":4096}`)
+	second := llamaCppUpstream(t, llamaCppModelsJSON, llamaCppPropsJSON)
 	defer second.Close()
 	manager, database := testManager(t, first.Client())
 	created, err := manager.Create(t.Context(), Input{
