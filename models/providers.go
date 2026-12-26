@@ -10,6 +10,7 @@ import (
 
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
+	"shelley.exe.dev/llm"
 	"shelley.exe.dev/models/modelsdev"
 )
 
@@ -179,6 +180,7 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 	}
 	var supportsTools *bool
 	var contextLength int64
+	var reasoningLevels []llm.ThinkingLevel
 	var apiType APIType
 	switch row.ProviderType {
 	case "anthropic":
@@ -232,6 +234,11 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 			tools := snapshot.Tools
 			supportsTools = &tools
 			contextLength = snapshot.ContextLength
+			for _, name := range snapshot.ReasoningLevels {
+				if level := llm.ParseThinkingLevel(name); level != llm.ThinkingLevelDefault {
+					reasoningLevels = append(reasoningLevels, level)
+				}
+			}
 		}
 	case "openai-responses":
 		apiType = APITypeOpenAIResponses
@@ -249,6 +256,7 @@ func (m *Manager) providerEntry(row db.ModelProvider, wire string) (serviceEntry
 	}
 	cfg, _ := customServiceConfig(&model, m.httpc)
 	cfg.DisableReasoning = model.ReasoningSupport == "no"
+	cfg.ReasoningLevels = reasoningLevels
 	if catalog := ByID(wire); exact && catalog != nil && apiType == APITypeOpenAIResponses && catalog.APIType == apiType {
 		cfg.OpenAIModel.TextVerbosity, cfg.OpenAIModel.SupportsApplyPatch = catalog.OpenAI.TextVerbosity, catalog.OpenAI.SupportsApplyPatch
 	}

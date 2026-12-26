@@ -42,6 +42,10 @@ type ServiceConfig struct {
 	ReasoningEffort  string
 	ReasoningReplay  oai.ReasoningReplay
 	DisableReasoning bool
+	// ReasoningLevels are the effort levels a llama.cpp server advertises (its
+	// snapshot's reasoning_levels). Only APITypeLlamaCpp consumes them; the
+	// adapter prepends ThinkingLevelOff.
+	ReasoningLevels []llm.ThinkingLevel
 }
 
 // APIEndpoint appends apiType's protocol path to a bare base URL (origin plus
@@ -114,6 +118,7 @@ func NewService(cfg ServiceConfig) llm.Service {
 			URL: cfg.URL, APIKey: cfg.APIKey, HTTPC: cfg.HTTPC,
 			Model: cfg.Model, SupportsImages: cfg.SupportsImages,
 			Thinking: !cfg.DisableReasoning, MaxTokens: cfg.MaxTokens,
+			ReasoningLevels: cfg.ReasoningLevels,
 		})
 	}
 	return nil

@@ -19,18 +19,6 @@ type Service struct {
 
 var _ llm.Service = (*Service)(nil)
 
-// reasoningLevels is the exact set Shelley exposes for a llama.cpp thinking
-// model. The set mirrors the Ollama adapter's thinking levels.
-var reasoningLevels = []llm.ThinkingLevel{
-	llm.ThinkingLevelOff,
-	llm.ThinkingLevelMinimal,
-	llm.ThinkingLevelLow,
-	llm.ThinkingLevelMedium,
-	llm.ThinkingLevelHigh,
-	llm.ThinkingLevelXHigh,
-	llm.ThinkingLevelMax,
-}
-
 // Config is everything a provider route knows about one llama.cpp model.
 type Config struct {
 	// URL is the stored OpenAI-compatible base, which already ends in /v1.
@@ -40,7 +28,12 @@ type Config struct {
 	Model          string
 	SupportsImages bool
 	Thinking       bool
-	MaxTokens      int
+	// ReasoningLevels are the effort levels the server advertises (the
+	// snapshot's reasoning_levels). New prepends ThinkingLevelOff: off is the
+	// absence of reasoning and always available; the server's list never names
+	// it, which is expected, not a rejection.
+	ReasoningLevels []llm.ThinkingLevel
+	MaxTokens       int
 }
 
 // New builds the llama.cpp chat service.
@@ -52,14 +45,14 @@ func New(cfg Config) *Service {
 		Model:           oai.Model{ModelName: cfg.Model, SupportsImages: cfg.SupportsImages},
 		MaxTokens:       cfg.MaxTokens,
 		ProviderName:    "llama.cpp",
-		ThinkingLevel:   llm.ThinkingLevelMedium,
 		ReasoningReplay: oai.ReasoningReplayContent,
 		StreamUsage:     true,
 	}
 	if cfg.Thinking {
+		levels := append([]llm.ThinkingLevel{llm.ThinkingLevelOff}, cfg.ReasoningLevels...)
 		service.SetReasoningOverride(&modelsdev.ReasoningCapabilities{
 			Supported: true,
-			Levels:    reasoningLevels,
+			Levels:    levels,
 		})
 	} else {
 		service.DisableReasoning = true

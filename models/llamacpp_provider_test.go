@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"shelley.exe.dev/db"
@@ -85,6 +86,61 @@ func TestSavedLlamaCppProviderRoute(t *testing.T) {
 				t.Error("legacy max_tokens was sent")
 			}
 		})
+	}
+}
+
+// The snapshot's advertised reasoning levels flow into the adapter, so the
+// route offers exactly the server's vocabulary plus off, and an unset
+// conversation level sends no reasoning_effort.
+func TestSavedLlamaCppProviderRouteReasoningLevels(t *testing.T) {
+	var gotBody map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"r","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	defer upstream.Close()
+	manager, err := NewManager(&Config{HTTPC: upstream.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := manager.providerEntry(db.ModelProvider{
+		ProviderID: "local", ProviderType: "llama.cpp", Endpoint: upstream.URL + "/v1",
+		DisplayName: "Local llama.cpp",
+		Models: []db.ProviderModel{{
+			ID: "qwen2.gguf", Name: "Qwen2", Thinking: true, ContextLength: 4096,
+			ReasoningLevels: []string{"low", "high", "xhigh"},
+		}},
+	}, "qwen2.gguf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []llm.ThinkingLevel{llm.ThinkingLevelOff, llm.ThinkingLevelLow, llm.ThinkingLevelHigh, llm.ThinkingLevelXHigh}
+	if got := llm.SupportedReasoningLevels(entry.service); !slices.Equal(got, want) {
+		t.Fatalf("levels = %v, want %v", got, want)
+	}
+	if got := llm.ServiceDefaultReasoningLevel(entry.service); got != "" {
+		t.Fatalf("default level = %q, want empty (provider default)", got)
+	}
+	if _, err := entry.service.Do(t.Context(), &llm.Request{
+		Messages:      []llm.Message{llm.UserStringMessage("hi")},
+		ThinkingLevel: llm.ThinkingLevelHigh,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := gotBody["reasoning_effort"]; got != "high" {
+		t.Fatalf("reasoning_effort = %#v, want high", got)
+	}
+	gotBody = nil
+	if _, err := entry.service.Do(t.Context(), &llm.Request{
+		Messages: []llm.Message{llm.UserStringMessage("hi")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gotBody["reasoning_effort"]; ok {
+		t.Fatalf("reasoning_effort = %#v, want absent", gotBody["reasoning_effort"])
 	}
 }
 
